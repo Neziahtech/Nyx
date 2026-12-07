@@ -1,6 +1,7 @@
 import { Horizon } from "@stellar/stellar-sdk";
 
 import { horizon, withTimeout } from "./client";
+import { describeHorizonReadError, horizonStatus, withReadRetry } from "./retry";
 
 /**
  * Loading accounts, balances, and reserve information from Horizon.
@@ -28,13 +29,13 @@ export class AccountNotFundedError extends Error {
  */
 export async function loadAccount(publicKey: string): Promise<AccountRecord> {
   try {
-    return await withTimeout(horizon.accounts().accountId(publicKey).call());
-  } catch (error) {
-    const status = (error as { response?: { status?: number } })?.response?.status;
-    if (status === 404) throw new AccountNotFundedError(publicKey);
-    throw new Error(
-      "Could not reach the Stellar network. Check your connection and try again."
+    // Reads are safe to repeat, so transient 429/5xx failures get retried.
+    return await withReadRetry(() =>
+      withTimeout(horizon.accounts().accountId(publicKey).call())
     );
+  } catch (error) {
+    if (horizonStatus(error) === 404) throw new AccountNotFundedError(publicKey);
+    throw new Error(describeHorizonReadError(error));
   }
 }
 

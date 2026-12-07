@@ -1,0 +1,21 @@
+# Default owners for everything in the repo.
+#
+# Replace @Neziahtech with the GitHub user handle (or @org/team) that should
+# receive review requests — GitHub only accepts users/teams with write access,
+# so an org name alone will not resolve.
+#
+# Security-sensitive paths are called out so a well-meaning PR cannot merge
+# there without a deliberate review (see MAINTAINERS.md).
+
+* @Neziahtech
+
+# Key material, crypto, and signing — maintainer review required.
+/lib/wallet/ @Neziahtech
+
+# Transaction building and Horizon policy.
+/lib/stellar/ @Neziahtech
+
+# Build, deploy, CSP, and CI.
+/next.config.mjs @Neziahtech
+/netlify.toml @Neziahtech
+/.github/ @Neziahtech

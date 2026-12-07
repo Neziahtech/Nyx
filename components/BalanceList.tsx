@@ -11,7 +11,7 @@ import { stellarConfig } from "../lib/stellar/config";
  * explained so users know why spendable is lower than total.
  */
 export function BalanceList() {
-  const { balances, reserve, notFunded, publicKey } = useWallet();
+  const { balances, reserve, notFunded, publicKey, status } = useWallet();
 
   if (notFunded && publicKey) {
     return (
