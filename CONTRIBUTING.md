@@ -33,7 +33,9 @@ hooks auto-format staged files with Prettier and run ESLint fixes.
   `feat/<short-name>`, fixes: `fix/<short-name>`, docs: `docs/<short-name>`.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`). Small,
-  focused commits; one logical change each.
+  focused commits; one logical change each. **Sign off your commits**
+  (`git commit -s`) to certify the [DCO](https://developercertificate.org/) —
+  PRs without a `Signed-off-by` line cannot be merged.
 - **Scope:** one issue per PR where possible. If a PR touches several,
   explain why in the description.
 - **Stellar logic** lives in `lib/stellar/` and stays UI-free and unit
@@ -47,9 +49,20 @@ hooks auto-format staged files with Prettier and run ESLint fixes.
 ## Picking up an issue
 
 Look for [`good first issue`](https://github.com/Neziahtech/Nyx/labels/good%20first%20issue)
-labels, or work items from [docs/backlog.md](docs/backlog.md). Comment on
-the issue to claim it. Each backlog item lists the files it touches and
+labels, or work items from [docs/backlog.md](docs/backlog.md). Comment on the
+issue to claim it. Each backlog item lists the files it touches and
 acceptance criteria so you can scope your work before starting.
+
+If you are contributing through a Drips **Stellar Wave**, read
+[docs/wave.md](docs/wave.md) for the apply → PR → resolve loop and the review
+windows.
+
+## Security-sensitive files
+
+`lib/wallet/keystore.ts`, `lib/wallet/session.ts`, and the transaction builders
+in `lib/stellar/` need maintainer review and are not scoped as Wave issues.
+Tests for them are very welcome. `main` is protected: CI must pass and a
+maintainer must approve before merge.
 
 ## Pull requests
 

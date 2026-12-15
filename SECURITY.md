@@ -3,8 +3,10 @@
 ## Reporting a vulnerability
 
 If you find a security issue in Nyx, please **do not open a public issue**.
-Email **security@nyx-wallet.example** (maintainers publish the real address
-in the README security badge once the repo is live) with:
+Use GitHub's **private vulnerability reporting** (repository → Security tab →
+"Report a vulnerability"), which reaches the maintainers privately and keeps
+the report attached to the code it affects. If that is unavailable, contact a
+maintainer listed in [MAINTAINERS.md](MAINTAINERS.md) directly. Include:
 
 - A description of the issue and the affected version/commit.
 - Steps or proof-of-concept code to reproduce it.
@@ -65,4 +67,5 @@ use **Log out** to delete the stored blob.
 
 | Version         | Supported |
 | --------------- | --------- |
-| 0.1.x (testnet) | ✅        |
+| 0.2.x (testnet) | ✅        |
+| 0.1.x           | ❌        |

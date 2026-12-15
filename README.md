@@ -69,9 +69,29 @@ CI runs lint, typecheck, tests, `npm audit`, and build on every push and PR.
 
 ## Deploying
 
-Any Node host or static export that supports Next.js 14 works — the app is
-fully client-side against public Horizon endpoints, so there are no secrets
-to configure. Set `NEXT_PUBLIC_STELLAR_NETWORK` as a build/deploy variable.
+Nyx is configured for **Netlify** (see [`netlify.toml`](netlify.toml)): the
+Next.js runtime on Node 20, publish directory `.next`, and
+`NEXT_PUBLIC_STELLAR_NETWORK=testnet`. There are no secrets to configure — the
+app is fully client-side against public Horizon endpoints and the only
+variable is public and inlined at build time.
+
+- Push to `main` to deploy the public testnet instance; open a PR to get a
+  preview deploy.
+- On a fork, set the same variables in Netlify (Site configuration →
+  Environment variables). They are **build-time**: changing
+  `NEXT_PUBLIC_STELLAR_NETWORK` needs a rebuild, not a restart.
+- After the first deploy, open `/status` on the published URL and confirm the
+  security headers on the document's response (see
+  [docs/release.md](docs/release.md)).
+
+**Live testnet deployment:** _add the published URL here once the first deploy
+lands._
+
+Other hosts that support Next.js 14 work too. A **static export**
+(`output: "export"`) does not, as shipped: `next.config.mjs` `headers()` does
+not run for a static export, so the Content-Security-Policy would silently
+disappear. If you go static, move those headers to host-level configuration
+(for Netlify, a `[[headers]]` block) and verify them on the deployed document.
 
 ## Documentation
 
@@ -82,6 +102,9 @@ to configure. Set `NEXT_PUBLIC_STELLAR_NETWORK` as a build/deploy variable.
 | [Testing checklist](docs/testing-checklist.md) | Manual testnet walkthrough                  |
 | [Roadmap](docs/roadmap.md)                     | Bill payments and anchor off-ramping        |
 | [Contributor backlog](docs/backlog.md)         | Scoped issues ready to pick up              |
+| [Wave guide](docs/wave.md)                     | Contributing through a Drips Stellar Wave   |
+| [Release checklist](docs/release.md)           | Deploy, verify, tag, roll back              |
+| [Maintainers](MAINTAINERS.md)                  | Ownership and response windows              |
 | [Contributing](CONTRIBUTING.md)                | Setup, conventions, PR checklist            |
 | [Changelog](CHANGELOG.md)                      | Release notes (Keep a Changelog)            |
 
