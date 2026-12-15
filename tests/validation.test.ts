@@ -15,7 +15,7 @@ import {
 } from "../lib/stellar/validation";
 
 // A real, checksum-valid ed25519 public key strkey.
-const VALID_ADDRESS = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
+const VALID_ADDRESS = StrKey.encodeEd25519PublicKey(new Uint8Array(32));
 // Flip the last character so the base32 checksum no longer matches.
 const CORRUPT_ADDRESS =
   VALID_ADDRESS.slice(0, -1) + (VALID_ADDRESS.slice(-1) === "A" ? "B" : "A");

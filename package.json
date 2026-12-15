@@ -5,7 +5,7 @@
   "description": "Nyx \u2014 a soft, clean Stellar wallet for sending and receiving assets on testnet, built for what comes next.",
   "license": "MIT",
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "next dev",
@@ -21,7 +21,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "13.3.0",
+    "@stellar/stellar-sdk": "17.4.0",
     "next": "16.4.3",
     "qrcode.react": "4.2.0",
     "react": "18.3.1",
