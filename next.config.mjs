@@ -15,6 +15,12 @@
  * in the app, so inline-script capability is the residual risk rather than
  * app-generated markup.
  *
+ * A per-request nonce would remove 'unsafe-inline', but every route here is
+ * prerendered at build time; a build-time nonce baked into the static HTML
+ * will not match the per-request header, which blocks the bundle and renders
+ * a blank page. That upgrade needs dynamic rendering first — tracked in
+ * docs/security.md rather than half-done here.
+ *
  * In development 'unsafe-eval' is added because the Next dev server
  * evaluates scripts at runtime for HMR; without it the dev experience breaks.
  */
@@ -37,6 +43,8 @@ const csp = [
   "img-src 'self' data:",
   "font-src 'self' data:",
   `connect-src ${CONNECT_SRC}`,
+  "manifest-src 'self'",
+  "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -45,14 +53,39 @@ const csp = [
   "upgrade-insecure-requests",
 ].join("; ");
 
+/**
+ * Applied to every response. The CSP is the control docs/security.md leans on
+ * for XSS; the rest is baseline hygiene that costs nothing. These are also
+ * applied by the Netlify Next.js runtime — if this site is ever switched to a
+ * static export, move them to host-level headers and verify on the deployed
+ * document, because `headers()` does not run for `output: "export"`.
+ */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: csp },
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains; preload",
+  },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "X-Frame-Options", value: "DENY" },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Do not advertise the framework version.
+  poweredByHeader: false,
   async headers() {
     return [
       {
         source: "/:path*",
-        headers: [{ key: "Content-Security-Policy", value: csp }],
+        headers: securityHeaders,
       },
     ];
   },

@@ -69,7 +69,8 @@ lives in `app/` and `components/` and holds no business logic.
 - **Validation is centralized** in `validation.ts` and re-applied inside
   transaction builders — the UI cannot bypass it.
 - **Every Horizon call** carries an explicit timeout (`client.ts`), so a
-  slow network produces an error state instead of a frozen screen.
+  slow network produces an error state instead of a frozen screen. Reads also
+  go through `retry.ts` (bounded backoff on 429/5xx); submissions never retry.
 - **Amounts are compared in integer stroop-scale** (`BigInt`), never floats.
 - **One network config file.** `NEXT_PUBLIC_STELLAR_NETWORK` selects
   testnet/mainnet; env validation fails fast on unknown values.

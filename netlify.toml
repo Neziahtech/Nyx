@@ -1,0 +1,39 @@
+# Netlify deployment for Nyx.
+#
+# Nyx is a client-side Stellar wallet, so "deploying to testnet" means hosting
+# this Next.js app against public Horizon testnet — there is no contract to
+# deploy and no server-side secret to configure. The only required variable is
+# public and inlined at build time.
+#
+# Security headers (CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy,
+# COOP) are set in next.config.mjs so they apply both to `next start` locally
+# and to the Netlify Next.js runtime. If you ever switch this site to a static
+# export, those headers stop applying and must move into a `[[headers]]` block
+# here — verify the CSP response header on the deployed document either way.
+#
+# Netlify project settings that must match this file:
+#   Build command:    npm run build   (from netlify.toml)
+#   Publish dir:      .next
+#   Node version:     20
+#   Env:              NEXT_PUBLIC_STELLAR_NETWORK=testnet
+
+[build]
+  # COMMIT_REF is provided by Netlify; the fallback keeps local Netlify CLI
+  # builds working. The value is inlined into the client bundle and shown in
+  # the footer and on /status.
+  command = "NEXT_PUBLIC_COMMIT_SHA=${COMMIT_REF:-local} npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "20"
+  NEXT_PUBLIC_STELLAR_NETWORK = "testnet"
+
+# Netlify auto-detects the Next.js runtime; naming it keeps the adapter
+# version explicit and fails loudly instead of silently serving `.next` as
+# static files if detection changes.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+[dev]
+  command = "npm run dev"
+  targetPort = 3000

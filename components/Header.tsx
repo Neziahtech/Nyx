@@ -63,7 +63,7 @@ export function Header() {
           )}
         </div>
         <div className="flex items-center gap-3">
-          <span className="hidden rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600 sm:inline">
+          <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600">
             {stellarConfig.name}
           </span>
           {publicKey && (
