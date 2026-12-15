@@ -178,7 +178,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
     // Throws WalletLockedError if the session auto-locked mid-form; the gate
     // then routes to /unlock.
-    const signedXdr = signTransactionXdr(tx.toXDR());
+    const signedXdr = signTransactionXdr(tx.toXdr());
     return submitSignedTransaction(signedXdr);
   }, []);
 

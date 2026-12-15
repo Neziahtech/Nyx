@@ -26,7 +26,7 @@ function unsignedXdr(): string {
     destination: DEST,
     assetCode: "native",
     amount: "10",
-  }).toXDR();
+  }).toXdr();
 }
 
 describe("unlockSession / lockSession", () => {

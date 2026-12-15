@@ -189,7 +189,7 @@ describe("submitSignedTransaction (mocked Horizon)", () => {
 
     mockSubmit.mockResolvedValue({ hash: "ABC123" });
 
-    const hash = await submitSignedTransaction(tx.toXDR());
+    const hash = await submitSignedTransaction(tx.toXdr());
     expect(hash).toBe("ABC123");
     expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
@@ -220,7 +220,7 @@ describe("submitSignedTransaction (mocked Horizon)", () => {
       .setTimeout(30)
       .build();
     tx.sign(keypair);
-    await expect(submitSignedTransaction(tx.toXDR())).rejects.toThrow(
+    await expect(submitSignedTransaction(tx.toXdr())).rejects.toThrow(
       /does not have a trustline/
     );
   });
@@ -421,7 +421,7 @@ describe("isSequenceConflict", () => {
       .build();
     tx.sign(keypair);
 
-    await expect(submitSignedTransaction(tx.toXDR())).rejects.toBeInstanceOf(
+    await expect(submitSignedTransaction(tx.toXdr())).rejects.toBeInstanceOf(
       SequenceConflictError
     );
   });
