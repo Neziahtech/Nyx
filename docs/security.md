@@ -85,6 +85,21 @@ anywhere. A strict Content-Security-Policy ships in production
 frames, no foreign form targets, and `connect-src` limited to same-origin
 plus the Horizon/Friendbot hosts. XSS remains the main theoretical path to
 session abuse and is the highest-priority item for external review.
+`script-src` still allows `'unsafe-inline'`: removing it needs a per-request
+nonce, and a nonce is only safe once routes are dynamically rendered — a
+build-time nonce baked into prerendered HTML will not match the per-request
+header and blocks the whole bundle. That upgrade is tracked, not skipped.
+HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and
+COOP ship alongside the CSP; `docs/release.md` requires checking them on the
+deployed document, because a header that is configured but not served is
+invisible in the UI.
+
+**9. Transient Horizon failures.** Public Horizon rate-limits and returns
+5xx under load. Reads retry with bounded exponential backoff on 429/5xx and
+connection resets (`lib/stellar/retry.ts`); timeouts are not retried, because
+the timeout is our own budget and retrying would leave the UI waiting longer.
+Submissions are **never** retried: repeating a signed payment can double-spend
+it, so a rejected submission goes back to the review screen instead.
 
 **8. Supply chain.** Exact-pinned dependencies, lockfile committed,
 `npm audit --audit-level=high` in CI, Dependabot weekly PRs.

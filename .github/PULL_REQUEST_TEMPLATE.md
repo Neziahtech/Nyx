@@ -10,6 +10,7 @@ Link the issue this closes (`Closes #123`) or explain the motivation.
 ## How to verify
 
 - [ ] `npm run lint` / `typecheck` / `test` / `build` pass locally
+- [ ] Commits are signed off (`git commit -s`)
 - [ ] Manual testnet steps (if behavior changed): 1)… 2)… 3)…
 
 ## Screenshots

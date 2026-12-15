@@ -44,6 +44,8 @@ import {
   describeSubmitError,
   estimateFeeXlm,
   fetchHistoryPage,
+  isSequenceConflict,
+  SequenceConflictError,
   submitSignedTransaction,
 } from "../lib/stellar/payments";
 
@@ -330,5 +332,97 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
     const page = await fetchHistoryPage(SOURCE, "cur-999");
     expect(mockPaymentsBuilder.cursor).toHaveBeenCalledWith("cur-999");
     expect(page.nextCursor).toBeNull();
+  });
+});
+
+describe("describeSubmitError — transaction-level codes", () => {
+  const withTx = (transaction: string) => ({
+    extras: { result_codes: { transaction } },
+  });
+
+  it("explains a stale sequence", () => {
+    expect(describeSubmitError(withTx("tx_bad_seq"))).toMatch(/account changed/);
+  });
+
+  it("explains a fee that rose before submission", () => {
+    expect(describeSubmitError(withTx("tx_insufficient_fee"))).toMatch(/fee rose/);
+  });
+
+  it("explains an expired transaction", () => {
+    expect(describeSubmitError(withTx("tx_too_late"))).toMatch(/expired/);
+  });
+
+  it("explains insufficient XLM for fee plus reserve", () => {
+    expect(describeSubmitError(withTx("tx_insufficient_balance"))).toMatch(/enough XLM/);
+  });
+
+  it("explains a rejected signature", () => {
+    expect(describeSubmitError(withTx("tx_bad_auth"))).toMatch(/signature/);
+  });
+
+  it("explains operation-level reserve and line-full failures", () => {
+    expect(
+      describeSubmitError({
+        extras: { result_codes: { operations: ["op_low_reserve"] } },
+      })
+    ).toMatch(/minimum XLM reserve/);
+    expect(
+      describeSubmitError({
+        extras: { result_codes: { operations: ["op_line_full"] } },
+      })
+    ).toMatch(/trustline limit/);
+  });
+
+  it("explains rate limiting instead of echoing Horizon", () => {
+    expect(
+      describeSubmitError({ response: { status: 429 }, message: "Too Many" })
+    ).toMatch(/rate-limiting/);
+  });
+});
+
+describe("isSequenceConflict", () => {
+  it("detects tx_bad_seq", () => {
+    expect(
+      isSequenceConflict({ extras: { result_codes: { transaction: "tx_bad_seq" } } })
+    ).toBe(true);
+  });
+
+  it("is false for other rejections", () => {
+    expect(
+      isSequenceConflict({
+        extras: { result_codes: { operations: ["op_underfunded"] } },
+      })
+    ).toBe(false);
+    expect(isSequenceConflict(new Error("boom"))).toBe(false);
+  });
+
+  it("surfaces a sequence conflict as its own error type", async () => {
+    mockSubmit.mockRejectedValue({
+      extras: { result_codes: { transaction: "tx_bad_seq" } },
+    });
+
+    const keypair = Keypair.random();
+    const account = new Account(
+      StrKey.encodeEd25519PublicKey(keypair.rawPublicKey()),
+      "3"
+    );
+    const tx = new TransactionBuilder(account, {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(
+        Operation.payment({
+          destination: DEST,
+          asset: Asset.native(),
+          amount: "1",
+        })
+      )
+      .setTimeout(30)
+      .build();
+    tx.sign(keypair);
+
+    await expect(submitSignedTransaction(tx.toXDR())).rejects.toBeInstanceOf(
+      SequenceConflictError
+    );
   });
 });

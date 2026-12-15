@@ -10,6 +10,7 @@ import {
 
 import { horizon, withTimeout } from "./client";
 import { stellarConfig } from "./config";
+import { horizonStatus, withReadRetry } from "./retry";
 import {
   isAmountWithinBalance,
   isValidAddress,
@@ -114,7 +115,7 @@ export function estimateFeeXlm(operations: number, baseFeeStroops: bigint): stri
  * honest fee estimate before confirmation.
  */
 export async function fetchBaseFee(): Promise<bigint> {
-  const feeStats = await withTimeout(horizon.feeStats());
+  const feeStats = await withReadRetry(() => withTimeout(horizon.feeStats()));
   return BigInt(feeStats.last_ledger_base_fee ?? BASE_FEE);
 }
 
@@ -131,27 +132,86 @@ export async function submitSignedTransaction(signedXdr: string): Promise<string
     const result = await withTimeout(horizon.submitTransaction(tx));
     return result.hash;
   } catch (error) {
-    throw new Error(describeSubmitError(error));
+    const message = describeSubmitError(error);
+    if (isSequenceConflict(error)) throw new SequenceConflictError(message);
+    throw new Error(message);
   }
+}
+
+/**
+ * Thrown when the account sequence changed between building and submitting.
+ * The UI refreshes the account instead of asking the user to retype anything.
+ */
+export class SequenceConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SequenceConflictError";
+  }
+}
+
+/** Result codes Horizon attaches to a rejected submission. */
+function resultCodes(error: unknown): {
+  transaction?: string;
+  operations: string[];
+} {
+  const codes = (
+    error as {
+      extras?: {
+        result_codes?: { transaction?: string; operations?: string[] };
+      };
+    }
+  )?.extras?.result_codes;
+  return {
+    transaction: codes?.transaction,
+    operations: codes?.operations ?? [],
+  };
+}
+
+/**
+ * Whether a submission failed because the source account's sequence moved
+ * (another tab, another device, or a payment that landed first).
+ */
+export function isSequenceConflict(error: unknown): boolean {
+  const { transaction, operations } = resultCodes(error);
+  return transaction === "tx_bad_seq" || operations.includes("tx_bad_seq");
 }
 
 /**
  * Turn a Horizon submission error into a plain-language message.
  *
- * Handles the common cases: missing trustline on the destination, account
- * not funded, and network/timeout failures.
+ * Covers the cases a public testnet deploy actually produces: trustline and
+ * reserve failures, a stale sequence or fee, an expired transaction, rate
+ * limiting, and network/timeout failures. Anything unrecognised keeps
+ * Horizon's own message so it is still reportable.
  */
 export function describeSubmitError(error: unknown): string {
-  const err = error as {
-    message?: string;
-    extras?: { result_codes?: { operations?: string[] } };
-  };
-  const ops = err?.extras?.result_codes?.operations ?? [];
+  const err = error as { message?: string };
+  const ops = resultCodes(error).operations;
+  const tx = resultCodes(error).transaction;
+
+  if (tx === "tx_bad_seq") {
+    return "Your account changed since this payment was prepared (another transaction went through first). The balance has been refreshed — review and send again.";
+  }
+  if (tx === "tx_insufficient_fee") {
+    return "The network fee rose before this payment was submitted. Review the updated fee and confirm again.";
+  }
+  if (tx === "tx_too_late") {
+    return "This transaction expired before it reached the network. Prepare it again and confirm.";
+  }
+  if (tx === "tx_insufficient_balance") {
+    return "Your account does not have enough XLM to cover this payment plus the network fee and the reserve.";
+  }
+  if (tx === "tx_no_source_account") {
+    return "The sending account does not exist on this network yet. Fund it first.";
+  }
+  if (tx === "tx_bad_auth") {
+    return "The network rejected the signature. This transaction is not valid for this account and network.";
+  }
 
   if (ops.includes("op_no_trust_line")) {
     return "The recipient does not have a trustline for this asset. Ask them to add a trustline for it first, then send again.";
   }
-  if (ops.includes("op_account_not_found")) {
+  if (ops.includes("op_account_not_found") || ops.includes("op_no_destination")) {
     return "The destination account does not exist yet. It must be funded (at least 1 XLM) before it can receive assets.";
   }
   if (ops.includes("op_line_not_authorized") || ops.includes("op_no_trust")) {
@@ -160,6 +220,20 @@ export function describeSubmitError(error: unknown): string {
   if (ops.includes("op_underfunded")) {
     return "The account does not have enough of this asset after reserves.";
   }
+  if (ops.includes("op_low_reserve")) {
+    return "This would drop the account below the minimum XLM reserve. Leave at least 1 XLM plus 0.5 XLM per trustline.";
+  }
+  if (ops.includes("op_line_full")) {
+    return "The recipient's trustline limit for this asset is already full.";
+  }
+  if (ops.includes("op_malformed")) {
+    return "The network rejected this payment as malformed. This looks like a Nyx bug — please report it with the details.";
+  }
+
+  if (horizonStatus(error) === 429) {
+    return "The Stellar network is rate-limiting submissions right now. Wait a few seconds and try again.";
+  }
+
   return err?.message
     ? `The network rejected the transaction: ${err.message}`
     : "The transaction could not be submitted. Check your connection and try again.";
@@ -214,7 +288,8 @@ export async function fetchHistoryPage(
   let call = horizon.payments().forAccount(address).limit(20).order("desc");
   if (cursor) call = call.cursor(cursor);
 
-  const page = await withTimeout(call.call());
+  // Reads are safe to repeat; retry transient Horizon failures here.
+  const page = await withReadRetry(() => withTimeout(call.call()));
 
   const records = (page.records as unknown as PaymentLike[]).filter(
     (p) => p.type_contains === "payment" && p.from && p.to

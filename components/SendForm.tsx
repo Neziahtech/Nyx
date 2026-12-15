@@ -10,6 +10,7 @@ import {
   buildSendTransaction,
   estimateFeeXlm,
   fetchBaseFee,
+  SequenceConflictError,
 } from "../lib/stellar/payments";
 import {
   isValidAddress,
@@ -111,6 +112,25 @@ export function SendForm() {
     try {
       const asset = selected?.balance;
       if (!asset) throw new Error("Select an asset to send.");
+
+      // Re-read the base fee: testnet fees move, and a stale fee is rejected
+      // by the network after the user has already approved a different one.
+      let baseFee: bigint | undefined;
+      try {
+        baseFee = await fetchBaseFee();
+      } catch (e) {
+        console.error(e);
+      }
+      const liveFee = baseFee !== undefined ? estimateFeeXlm(1, baseFee) : null;
+      if (liveFee && feeXlm && liveFee !== feeXlm) {
+        setFeeXlm(liveFee);
+        setError(
+          `The network fee changed to ${liveFee} XLM. Review the new fee and confirm again.`
+        );
+        setStage("review");
+        return;
+      }
+
       const tx = buildSendTransaction({
         source: publicKey,
         sequence: account.sequence,
@@ -120,6 +140,7 @@ export function SendForm() {
         amount: amount.trim(),
         memo: memo || undefined,
         spendable,
+        baseFee: baseFee?.toString(),
       });
       const hash = await signAndSubmit(tx);
       setTxHash(hash);
@@ -131,6 +152,9 @@ export function SendForm() {
       }
     } catch (e) {
       console.error(e);
+      // A sequence conflict means the account changed under this form (another
+      // tab or a payment that landed first). Re-read it so the retry works.
+      if (e instanceof SequenceConflictError) void refresh();
       setError(friendlyError(e));
       setStage("review");
     }
