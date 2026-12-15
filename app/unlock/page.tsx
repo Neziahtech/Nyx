@@ -40,6 +40,7 @@ export default function UnlockPage() {
         router.replace("/create");
         return;
       }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage (external system) on mount
       setPublicKey(stored);
     } catch (e) {
       if (e instanceof KeystoreCorruptedError || e instanceof KeystoreMissingError) {

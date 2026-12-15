@@ -46,6 +46,7 @@ export function HistoryList() {
 
   useEffect(() => {
     if (publicKey) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching history from Horizon (external system) on account change
       void load();
     } else {
       setEntries([]);

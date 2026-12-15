@@ -77,6 +77,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AccountStatus>("loading");
   const [error, setError] = useState<string | null>(null);
   const keyRef = useRef<string | null>(null);
+  // eslint-disable-next-line react-hooks/refs -- mirror of publicKey for use inside callbacks
   keyRef.current = publicKey;
 
   const friendlyError = useCallback((e: unknown): string => {
@@ -154,6 +155,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   // Initial read + subscriptions. Key material never passes through here;
   // only the public address and lock state do.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial sync from the session singleton (external system)
     syncFromSession();
     const stopListener = subscribeSession(syncFromSession);
     const stopWatchers = startSessionWatchers();
