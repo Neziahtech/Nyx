@@ -2,10 +2,10 @@
   "name": "nyx-wallet",
   "version": "0.1.0",
   "private": true,
-  "description": "Nyx — a soft, clean Stellar wallet for sending and receiving assets on testnet, built for what comes next.",
+  "description": "Nyx \u2014 a soft, clean Stellar wallet for sending and receiving assets on testnet, built for what comes next.",
   "license": "MIT",
   "engines": {
-    "node": ">=18.17.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "next dev",
