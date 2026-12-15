@@ -14,7 +14,7 @@
 # Netlify project settings that must match this file:
 #   Build command:    npm run build   (from netlify.toml)
 #   Publish dir:      .next
-#   Node version:     20
+#   Node version:     22
 #   Env:              NEXT_PUBLIC_STELLAR_NETWORK=testnet
 
 [build]
@@ -25,7 +25,7 @@
   publish = ".next"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
   NEXT_PUBLIC_STELLAR_NETWORK = "testnet"
 
 # Netlify auto-detects the Next.js runtime; naming it keeps the adapter

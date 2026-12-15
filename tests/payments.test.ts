@@ -49,9 +49,9 @@ import {
   submitSignedTransaction,
 } from "../lib/stellar/payments";
 
-const SOURCE = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
-const DEST = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
-const ISSUER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
+const SOURCE = StrKey.encodeEd25519PublicKey(new Uint8Array(32));
+const DEST = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
+const ISSUER = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(2));
 
 describe("buildSendTransaction", () => {
   it("builds a valid native payment transaction", () => {
@@ -93,10 +93,9 @@ describe("buildSendTransaction", () => {
     >;
     expect(op.asset.code).toBe("USDC");
     expect(op.asset.issuer).toBe(ISSUER);
-    // stellar-sdk's Memo keeps its fields as _type/_value internally.
-    const memo = tx.memo as unknown as { _type: string; _value: string };
-    expect(memo._type).toBe("text");
-    expect(memo._value).toBe("rent");
+    expect(tx.memo.type).toBe("text");
+    // stellar-sdk 17 exposes the memo value as raw bytes.
+    expect(new TextDecoder().decode(tx.memo.value as Uint8Array)).toBe("rent");
   });
 
   it("rejects an invalid destination address", () => {
@@ -189,7 +188,7 @@ describe("submitSignedTransaction (mocked Horizon)", () => {
 
     mockSubmit.mockResolvedValue({ hash: "ABC123" });
 
-    const hash = await submitSignedTransaction(tx.toXDR());
+    const hash = await submitSignedTransaction(tx.toXdr());
     expect(hash).toBe("ABC123");
     expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
@@ -220,7 +219,7 @@ describe("submitSignedTransaction (mocked Horizon)", () => {
       .setTimeout(30)
       .build();
     tx.sign(keypair);
-    await expect(submitSignedTransaction(tx.toXDR())).rejects.toThrow(
+    await expect(submitSignedTransaction(tx.toXdr())).rejects.toThrow(
       /does not have a trustline/
     );
   });
@@ -421,7 +420,7 @@ describe("isSequenceConflict", () => {
       .build();
     tx.sign(keypair);
 
-    await expect(submitSignedTransaction(tx.toXDR())).rejects.toBeInstanceOf(
+    await expect(submitSignedTransaction(tx.toXdr())).rejects.toBeInstanceOf(
       SequenceConflictError
     );
   });

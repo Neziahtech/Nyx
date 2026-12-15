@@ -109,7 +109,7 @@ export function touchSession(): void {
  * Sign an unsigned transaction XDR with the in-memory key and return the
  * signed XDR, ready for Horizon submission.
  *
- * @param xDR Output of `Transaction.toXDR()` built for this network.
+ * @param xDR Output of `Transaction.toXdr()` built for this network.
  * @throws {WalletLockedError} If the session is locked (the UI should route
  *   the user to /unlock instead).
  */
@@ -117,7 +117,7 @@ export function signTransactionXdr(xDR: string): string {
   if (keypair === null) throw new WalletLockedError();
   const tx = new Transaction(xDR, stellarConfig.networkPassphrase);
   tx.sign(keypair);
-  return tx.toXDR();
+  return tx.toXdr();
 }
 
 /** Events treated as user activity for the inactivity timer. */

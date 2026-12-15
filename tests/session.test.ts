@@ -26,7 +26,7 @@ function unsignedXdr(): string {
     destination: DEST,
     assetCode: "native",
     amount: "10",
-  }).toXDR();
+  }).toXdr();
 }
 
 describe("unlockSession / lockSession", () => {
@@ -159,7 +159,7 @@ describe("signTransactionXdr", () => {
     const signed = signTransactionXdr(unsignedXdr());
     const tx = new Transaction(signed, Networks.TESTNET);
     expect(tx.signatures.length).toBe(1);
-    const signature = tx.signatures[0]!.signature();
+    const signature = tx.signatures[0]!.signature.toBytes();
     expect(SOURCE_KEYS.verify(tx.hash(), signature)).toBe(true);
   });
 
@@ -167,7 +167,7 @@ describe("signTransactionXdr", () => {
     unlockSession(SOURCE_KEYS.secret());
     const signed = signTransactionXdr(unsignedXdr());
     const tx = new Transaction(signed, Networks.TESTNET);
-    const signature = tx.signatures[0]!.signature();
+    const signature = tx.signatures[0]!.signature.toBytes();
     const other = Keypair.random();
     expect(other.verify(tx.hash(), signature)).toBe(false);
   });
