@@ -14,7 +14,9 @@ you choose, and signs locally.
 - [ ] The **Continue** button stays disabled until "I've saved my secret
       key" is ticked. Save the key somewhere safe for step 9.
 - [ ] Choose a password: short (<12 char) input is rejected; the strength
-      meter responds; mismatched confirmation blocks the button.
+      meter responds with a label and actionable suggestions (e.g. `"Password123!"`
+      is rated Weak, while a long passphrase is rated Strong); mismatched
+      confirmation blocks the button.
 - [ ] **Create wallet** shows "Encrypting your wallet…" for a second or
       two, then lands on the dashboard with the address in the header.
 - [ ] The dashboard shows the unfunded empty state with a
