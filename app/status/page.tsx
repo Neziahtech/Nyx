@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
+import { friendlyErrorMessage } from "../../lib/errors";
 
 /**
  * Build/network transparency page.
@@ -45,9 +46,9 @@ export default function StatusPage() {
           : "Reached Horizon."
       );
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       setState("error");
-      setDetail(e instanceof Error ? e.message : "Could not reach Horizon.");
+      setDetail(friendlyErrorMessage(e, "Could not reach Horizon."));
     }
   };
 

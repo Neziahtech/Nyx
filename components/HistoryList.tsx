@@ -8,6 +8,7 @@ import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
+import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -35,7 +36,7 @@ export function HistoryList() {
         setCursor(page.nextCursor);
       } catch (e) {
         if (id !== requestId.current) return;
-        console.error(e);
+        console.error(friendlyErrorMessage(e));
         setError(friendlyError(e));
       } finally {
         if (id === requestId.current) setLoading(false);

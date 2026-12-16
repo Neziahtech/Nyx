@@ -8,6 +8,7 @@ import { Button } from "./ui/Button";
 import { useWallet } from "./WalletProvider";
 import { stellarConfig, explorerAccountUrl } from "../lib/stellar/config";
 import { BRAND_ROSE, SURFACE_WHITE } from "../lib/theme";
+import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * Receive screen: public key, copy button, and a QR code in the brand rose
@@ -25,7 +26,7 @@ export function ReceiveCard() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
     }
   };
 
