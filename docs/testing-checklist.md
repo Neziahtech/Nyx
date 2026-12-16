@@ -120,3 +120,39 @@ you choose, and signs locally.
       DevTools → Network → document response headers: the
       `Content-Security-Policy` header is present and the app works with it
       (no console CSP violations on any page).
+
+## 12. Property / fuzz validation suite (automated)
+
+`tests/validation.fuzz.test.ts` asserts invariants over ~20k seeded,
+generated inputs (no fuzzing dependency; a mulberry32 PRNG drives the
+corpora). CI runs the fixed default seed; the seed is printed on every run
+and any failure replays exactly with
+`NYX_FUZZ_SEED=<n> npm test -- tests/validation.fuzz.test.ts`.
+Runtime budget: the fuzz file itself stays under ~2s (measured ~1.2s);
+if a new invariant pushes it past that, cut case counts, not coverage.
+No test builds or submits a real transaction.
+
+Invariants under test:
+
+- **Amounts** round-trip exactly at 7-decimal precision
+  (`stroopsToAmount` ∘ `toStroops` is the identity up to int64-max
+  stroops, `922337203685.4775807`); zero is representable but not a valid
+  payment amount.
+- **Malformed amounts are rejected, never coerced**: negative, plus sign,
+  exponent notation, thousand separators, excess precision, Unicode/fullwidth
+  digits, and generated junk mutations of valid amounts.
+- **Exact arithmetic**: `compareAmounts` is antisymmetric and agrees with
+  stroop order; `subtractAmounts` floors at zero; `isAmountWithinBalance`
+  never allows more than the spendable balance.
+- **Addresses** validate checksum and format: random ed25519 keys pass,
+  flipped-checksum, secret (`S…`), muxed (`M…`), and lowercase strkeys fail.
+  Validation checks format only — a valid-but-unfunded destination is an
+  existence question for Horizon, not the validator.
+- **Memos** are limited in UTF-8 bytes (28), not characters, including
+  multibyte, null-byte, and RTL-override input.
+- **Trustline asset codes** validate iff 1–12 ASCII alphanumerics;
+  lowercase is a distinct asset, never normalised.
+
+Known gap pinned by the suite: `isValidAmount` has no upper bound, so
+amounts above int64-max stroops pass validation and only fail inside the
+SDK operation builder. Proposed for maintainer review.
