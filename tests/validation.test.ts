@@ -9,6 +9,7 @@ import {
   isValidAssetCode,
   isValidIssuer,
   isValidMemo,
+  memoByteLength,
   subtractAmounts,
   toStroops,
   stroopsToAmount,
@@ -106,6 +107,23 @@ describe("isValidMemo", () => {
     // 7 four-byte emoji = 28 bytes: fits. 8 = 32 bytes: too long.
     expect(isValidMemo("🌑".repeat(7))).toBe(true);
     expect(isValidMemo("🌑".repeat(8))).toBe(false);
+  });
+});
+
+describe("memoByteLength", () => {
+  it("counts UTF-8 bytes, not characters", () => {
+    expect(memoByteLength("")).toBe(0);
+    expect(memoByteLength("hello")).toBe(5);
+    expect(memoByteLength("é")).toBe(2);
+    expect(memoByteLength("🌑")).toBe(4);
+    expect(memoByteLength("🌑".repeat(7))).toBe(28);
+    expect(memoByteLength("é".repeat(14))).toBe(28);
+  });
+
+  it("reports the exact byte boundary used by the memo limit", () => {
+    expect(memoByteLength("a".repeat(28))).toBe(28);
+    expect(memoByteLength("a".repeat(29))).toBe(29);
+    expect(memoByteLength("a".repeat(28) + "é")).toBe(30);
   });
 });
 

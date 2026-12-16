@@ -17,6 +17,8 @@ import {
   isValidAmount,
   isValidMemo,
   isAmountWithinBalance,
+  MAX_MEMO_BYTES,
+  memoByteLength,
   subtractAmounts,
 } from "../lib/stellar/validation";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
@@ -63,6 +65,9 @@ export function SendForm() {
       })),
     [balances]
   );
+
+  const memoBytes = memoByteLength(memo);
+  const memoNearLimit = memoBytes >= MAX_MEMO_BYTES - 4;
 
   const selected = assetOptions.find((o) => o.key === assetKey);
   const spendable =
@@ -286,13 +291,25 @@ export function SendForm() {
           error={fieldErrors.amount}
           hint={`Spendable: ${spendable}`}
         />
-        <Input
-          label="Memo (optional)"
-          placeholder="Up to 28 bytes"
-          value={memo}
-          onChange={(e) => setMemo(e.target.value)}
-          error={fieldErrors.memo}
-        />
+        <div className="flex flex-col gap-1">
+          <Input
+            id="memo"
+            label="Memo (optional)"
+            placeholder="Up to 28 bytes"
+            value={memo}
+            onChange={(e) => setMemo(e.target.value)}
+            error={fieldErrors.memo}
+            aria-describedby="memo-byte-counter"
+          />
+          <p
+            id="memo-byte-counter"
+            className={`flex h-4 items-center justify-end text-xs tabular-nums ${
+              memo === "" ? "invisible" : memoNearLimit ? "text-danger" : "text-dim"
+            }`}
+          >
+            {memoBytes}/{MAX_MEMO_BYTES} bytes
+          </p>
+        </div>
         {error && stage === "form" && <p className="text-sm text-danger">{error}</p>}
         <div>
           <Button

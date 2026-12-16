@@ -43,14 +43,21 @@ export function isValidIssuer(issuer: string): boolean {
 }
 
 /**
+ * UTF-8 byte length of a memo. Shared by the send form's live counter and
+ * `isValidMemo` so the two can never disagree.
+ */
+export function memoByteLength(memo: string): number {
+  return new TextEncoder().encode(memo).length;
+}
+
+/**
  * Check memo text: at most 28 UTF-8 bytes. An empty memo is allowed
  * (callers omit the memo in that case).
  *
  * @throws never; returns false for invalid input.
  */
 export function isValidMemo(memo: string): boolean {
-  const byteLength = new TextEncoder().encode(memo).length;
-  return byteLength <= MAX_MEMO_BYTES;
+  return memoByteLength(memo) <= MAX_MEMO_BYTES;
 }
 
 /** Format check only: positive decimal with at most 7 decimal places. */
