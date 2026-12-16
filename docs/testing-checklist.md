@@ -156,3 +156,32 @@ Invariants under test:
 Known gap pinned by the suite: `isValidAmount` has no upper bound, so
 amounts above int64-max stroops pass validation and only fail inside the
 SDK operation builder. Proposed for maintainer review.
+
+## 13. StreamPay companion (read-only stream viewer)
+
+Requires a deployment configured with `NEXT_PUBLIC_STREAMPAY_CONTRACT_ID`
+(and optionally `NEXT_PUBLIC_STREAMPAY_APP_URL`) on testnet, plus a known
+testnet StreamPay stream paying the Nyx account. Record the stream id,
+contract id, and ledger time used when this walkthrough is run.
+
+- [ ] Streams tab → panel is labelled **Read-only**; no button implies a
+      claim can be submitted from Nyx.
+- [ ] Enter the known stream id → sender, recipient, asset code with the
+      issuer in full, total, streamed-so-far, already claimed,
+      claimable-now, start/end, and phase all render; amounts show exactly
+      7 decimal places and an "as of ledger time" line is stated.
+- [ ] Wait a minute without touching anything → figures do not tick.
+      **Refresh** re-reads and the as-of ledger time advances.
+- [ ] Claim-readiness checklist: recipient, trustline, and claimable each
+      show pass/blocked accurately for the connected account.
+- [ ] Look up a stream paying a **different** recipient → recipient check
+      blocks and nothing suggests the connected account can claim it.
+- [ ] Stream in an asset with no trustline → trustline check blocks and
+      links to the trustlines page; same code from a different issuer
+      still blocks, with both issuers shown in full.
+- [ ] Malformed id (`abc`, `4.2`, empty) → inline error, no lookup.
+      Unknown numeric id → "no stream exists" error, not zeroes.
+- [ ] Claim deep-link (when `NEXT_PUBLIC_STREAMPAY_APP_URL` is set) opens
+      the stream in StreamPay; Nyx itself signs and submits nothing.
+- [ ] With the contract id unset, the panel explains it is not configured;
+      on a mainnet build it explains the companion is testnet-only.
