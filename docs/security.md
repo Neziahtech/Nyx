@@ -132,7 +132,10 @@ secret-shaped strings (secret keys, signed XDR, password-like fields) via
 and transaction hashes stay readable for support. No key material ever
 exists in logs by design: `lib/wallet/` never logs secrets, and screens
 scrub the plaintext key and password from component state as soon as
-encryption completes.
+encryption completes. Sensitive form fields (passwords, secret-key inputs,
+and one-time secret displays) also register with `useSensitiveField`
+(`components/useSensitiveField.ts`) so they are cleared on `visibilitychange`
+(hidden), `pagehide`, and wallet lock.
 
 ## Out of scope for this phase
 
