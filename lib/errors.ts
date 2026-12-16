@@ -26,7 +26,9 @@ export const MAX_ERROR_MESSAGE_LENGTH = 300;
  *
  * - Stellar secret keys (`S…` StrKeys, full or truncated),
  * - password-like `key=value` / `key: value` / JSON pairs (password, secret,
- *   seed, mnemonic, private key, token, api key, authorization),
+ *   seed phrase, mnemonic, private key, token, api key, authorization) —
+ *   the full value is masked, including multi-word values such as a seed
+ *   phrase or a passphrase with spaces,
  * - bearer tokens,
  * - long base64 blobs (signed XDR and friends).
  *
@@ -49,9 +51,14 @@ export function redactSensitive(text: string): string {
   out = out
     // Bearer tokens before the key=value pass (the value has no `=`/`:`).
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`)
-    // Labeled secrets: password=…, "secret": "…", mnemonic: …, etc.
+    // Labeled secrets: password=…, "secret": "…", seed phrase: …, etc.
+    // A quoted value ends at its closing quote; an unquoted value is masked
+    // to the end of the line (stopping only at a closing brace/bracket), so
+    // every word of a multi-word seed phrase or passphrase is masked rather
+    // than just the first. Over-masking trailing prose on that line is the
+    // safe side to err on — there is no way to tell where such a value ends.
     .replace(
-      /("?(?:password|passwd|pwd|secret(?:[_-]?key)?|seed(?:[_-]?phrase)?|mnemonic|private[_-]?key|api[_-]?key|access[_-]?token|auth(?:orization)?)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+      /("?(?:seed[\s_-]?phrase|recovery[\s_-]?phrase|private[\s_-]?key|secret[\s_-]?key|api[\s_-]?key|access[\s_-]?token|password|passphrase|passwd|pwd|secret|seed|mnemonic|token|auth(?:orization)?)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\r\n}\]]+)/gi,
       `$1${REDACTED}`
     )
     // Stellar secret StrKeys: full 56-char form, plus truncated leaks
@@ -63,6 +70,14 @@ export function redactSensitive(text: string): string {
     .replace(/[A-Za-z0-9+/=_-]{40,}/g, REDACTED);
 
   return out.replace(/\u0000(\d+)\u0000/g, (_, index: string) => keep[Number(index)]);
+}
+
+/** Redact `text`, trim it, and cap it at the display length. */
+function redactAndCap(text: string): string {
+  const cleaned = redactSensitive(text).trim();
+  return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
+    ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 1)}…`
+    : cleaned;
 }
 
 /** Result codes Horizon attaches to a rejected submission, when present. */
@@ -115,16 +130,18 @@ export function friendlyErrorMessage(
     if (codes.length > 0) {
       // A raw submission rejection reached the UI. The result codes are
       // safe, support-useful identifiers; the payload around them is not.
-      return `The network rejected the transaction (${codes.join(", ")}). Review the details and try again.`;
+      return redactAndCap(
+        `The network rejected the transaction (${codes.join(", ")}). Review the details and try again.`
+      );
     }
-    return describeHorizonReadError(horizon);
+    // describeHorizonReadError passes a HorizonTimeoutError's own message
+    // through, and that message is not guaranteed app-authored — a hostile
+    // or wrapped timeout error could embed a secret or a huge payload.
+    // Redact and cap it like every other path before it reaches the UI.
+    return redactAndCap(describeHorizonReadError(horizon)) || fallback;
   }
 
   const message =
     error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const cleaned = redactSensitive(message).trim();
-  if (!cleaned) return fallback;
-  return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
-    ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 1)}…`
-    : cleaned;
+  return redactAndCap(message) || fallback;
 }

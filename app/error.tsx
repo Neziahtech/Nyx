@@ -2,10 +2,11 @@
 
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
+import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * App-level error boundary. Shows a soft, readable recovery screen and logs
- * the raw error to the console.
+ * the redacted error message to the console (never the raw error).
  */
 export default function NyxError({
   error,
@@ -14,7 +15,7 @@ export default function NyxError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  console.error(error);
+  console.error(friendlyErrorMessage(error));
 
   return (
     <Card className="mx-auto max-w-md text-center">

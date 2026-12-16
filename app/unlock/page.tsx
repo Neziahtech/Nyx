@@ -15,6 +15,7 @@ import {
 } from "../../lib/wallet/wallet";
 import { KeystoreCorruptedError } from "../../lib/wallet/storage";
 import { WalletPasswordError } from "../../lib/wallet/keystore";
+import { friendlyErrorMessage } from "../../lib/errors";
 
 /**
  * Unlock screen: decrypts the stored wallet blob with the user's password
@@ -47,7 +48,7 @@ export default function UnlockPage() {
         setCorrupted(true);
         return;
       }
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
     }
   }, [router, friendlyError]);
@@ -63,7 +64,7 @@ export default function UnlockPage() {
       setPassword("");
       router.replace("/");
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       // WalletPasswordError already carries a generic, non-revealing message.
       setError(
         e instanceof WalletPasswordError

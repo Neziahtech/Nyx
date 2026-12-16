@@ -12,6 +12,7 @@ import {
   buildRemoveTrustlineTransaction,
 } from "../lib/stellar/trustlines";
 import { isValidAssetCode, isValidIssuer } from "../lib/stellar/validation";
+import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * Trustlines: list what the account trusts, add a trustline by asset code +
@@ -60,7 +61,7 @@ export function TrustlineManager() {
       setIssuer("");
       await refresh();
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
     } finally {
       setPending(null);
@@ -85,7 +86,7 @@ export function TrustlineManager() {
       setConfirmRemove(null);
       await refresh();
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
     } finally {
       setPending(null);

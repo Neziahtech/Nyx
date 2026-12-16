@@ -9,6 +9,7 @@ import { Input } from "../../components/ui/Input";
 import { useWallet } from "../../components/WalletProvider";
 import { createWallet, finalizeWallet, isValidSecretKey } from "../../lib/wallet/wallet";
 import { MIN_PASSWORD_LENGTH } from "../../lib/wallet/keystore";
+import { friendlyErrorMessage } from "../../lib/errors";
 
 /** Which step of the setup flow the user is on. */
 type Stage = "choice" | "backup" | "password";
@@ -97,7 +98,7 @@ export default function CreateWalletPage() {
       setConfirmPassword("");
       router.replace("/");
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
     } finally {
       setBusy(false);

@@ -51,6 +51,47 @@ describe("redactSensitive", () => {
     expect(redactSensitive("password=hunter2hunter2")).toContain("password=");
   });
 
+  it("masks every word of a multi-word labelled secret", () => {
+    const cases: Array<[string, string[]]> = [
+      [
+        "seed phrase: correct horse battery staple",
+        ["correct", "horse", "battery", "staple"],
+      ],
+      [
+        "seed_phrase=correct horse battery staple",
+        ["correct", "horse", "battery", "staple"],
+      ],
+      [
+        "mnemonic: abandon ability able about above absent",
+        ["abandon", "ability", "able", "about", "above", "absent"],
+      ],
+      [
+        "password: my very secret passphrase words",
+        ["my", "very", "passphrase", "words"],
+      ],
+      [
+        "passphrase = correct horse battery staple",
+        ["correct", "horse", "battery", "staple"],
+      ],
+      ["private key: alpha bravo charlie delta", ["alpha", "bravo", "charlie", "delta"]],
+      [
+        'payload {"seed phrase":"correct horse battery staple"}',
+        ["correct", "horse", "battery", "staple"],
+      ],
+    ];
+    for (const [input, words] of cases) {
+      const out = redactSensitive(input);
+      for (const word of words) {
+        expect(out, `${input} leaked "${word}"`).not.toContain(word);
+      }
+      expect(out).toContain("[redacted]");
+    }
+    // The label itself stays, so the message is still diagnosable.
+    expect(redactSensitive("seed phrase: correct horse battery staple")).toBe(
+      "seed phrase: [redacted]"
+    );
+  });
+
   it("keeps public keys, tx hashes, and amounts readable for support", () => {
     const text = `sent 25.5000000 XLM from ${PUBLIC_KEY}, tx ${TX_HASH}`;
     expect(redactSensitive(text)).toBe(text);
@@ -91,6 +132,34 @@ describe("friendlyErrorMessage", () => {
     expect(out).toContain("op_low_reserve");
     expect(out).not.toContain(SECRET);
     expect(out).not.toContain(SIGNED_XDR.slice(0, 40));
+  });
+
+  it("redacts and caps a hostile Horizon timeout message", () => {
+    const hostile = friendlyErrorMessage({
+      name: "HorizonTimeoutError",
+      message: `timed out for key ${SECRET} envelope=${SIGNED_XDR} ${"detail ".repeat(200)}`,
+    });
+    expect(hostile).not.toContain(SECRET);
+    expect(hostile).not.toContain(SECRET.slice(0, 20));
+    expect(hostile).not.toContain(SIGNED_XDR.slice(0, 40));
+    expect(hostile.length).toBeLessThanOrEqual(MAX_ERROR_MESSAGE_LENGTH);
+
+    const seedLeak = friendlyErrorMessage({
+      name: "HorizonTimeoutError",
+      message: "timed out, seed phrase: correct horse battery staple",
+    });
+    for (const word of ["correct", "horse", "battery", "staple"]) {
+      expect(seedLeak).not.toContain(word);
+    }
+
+    // Our own app-authored timeout message still passes through readable.
+    expect(
+      friendlyErrorMessage({
+        name: "HorizonTimeoutError",
+        message:
+          "The Stellar network took too long to respond (over 15s). Check your connection and try again.",
+      })
+    ).toMatch(/took too long/);
   });
 
   it("finds a Horizon shape nested in the cause chain", () => {
