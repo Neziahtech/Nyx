@@ -9,6 +9,9 @@ nothing about what is actually serving.
 - [ ] `main` is green: lint, typecheck, tests, build all pass in CI.
 - [ ] CI is not failing on an advisory-only `npm audit` step without a note in
       `docs/security.md`.
+- [ ] Any dependency change since the last release was reviewed at its
+      risk tier per `docs/supply-chain.md`; no Tier 2 change ships
+      unsoaked.
 - [ ] `CHANGELOG.md` has an entry for this version under a dated heading; move
       anything relevant out of `[Unreleased]`.
 - [ ] Version bumped in `package.json` if this is a tagged release.
