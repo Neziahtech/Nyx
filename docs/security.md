@@ -39,13 +39,14 @@ version is [SECURITY.md](../SECURITY.md).
 
 ## Trust model
 
-| Component                  | Trust assumption                                                                                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The user's device          | Trusted for OS/browser integrity. A compromised device (keylogger, malicious extension, XSS) can capture the password or an unlocked session               |
-| The user's password        | The sole secret protecting the stored key; there is no recovery path other than the secret key backup                                                      |
-| Horizon (SDF public nodes) | Trusted for reads; transaction outcomes are verifiable via explorer links                                                                                  |
-| Network passphrase         | Bound at build time in `config.ts`; `signTransactionXdr` parses the XDR under that passphrase, so a transaction built for another network cannot be signed |
-| Assets the user trusts     | The user chooses; UI surfaces the issuer address for every non-native asset so a fake asset with a copied code is visible                                  |
+| Component                  | Trust assumption                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The user's device          | Trusted for OS/browser integrity. A compromised device (keylogger, malicious extension, XSS) can capture the password or an unlocked session                |
+| The user's password        | The sole secret protecting the stored key; there is no recovery path other than the secret key backup                                                       |
+| Horizon (SDF public nodes) | Trusted for reads; transaction outcomes are verifiable via explorer links                                                                                   |
+| Network passphrase         | Bound at build time in `config.ts`; `signTransactionXdr` parses the XDR under that passphrase, so a transaction built for another network cannot be signed  |
+| Assets the user trusts     | The user chooses; UI surfaces the issuer address for every non-native asset so a fake asset with a copied code is visible                                   |
+| Federation domains         | Whoever controls a domain's stellar.toml/federation server controls where its names resolve; Nyx binds answers to the typed domain and demands confirmation |
 
 ## Threat review
 
@@ -82,9 +83,13 @@ UI and again inside `buildSendTransaction`.
 **7. XSS.** Next.js escapes rendered content; no `dangerouslySetInnerHTML`
 anywhere. A strict Content-Security-Policy ships in production
 (`next.config.mjs`): `default-src 'self'`, no remote or eval scripts, no
-frames, no foreign form targets, and `connect-src` limited to same-origin
-plus the Horizon/Friendbot hosts. XSS remains the main theoretical path to
-session abuse and is the highest-priority item for external review.
+frames, no foreign form targets, and `connect-src` limited to same-origin,
+the Horizon/Friendbot hosts, and HTTPS generally — the last because
+SEP-0002 federation must reach arbitrary user-entered domains (see **10**);
+`script-src` stays locked to `'self'`, so the widened connect-src only
+matters after an XSS that CSP already failed to stop. XSS remains the main
+theoretical path to session abuse and is the highest-priority item for
+external review.
 `script-src` still allows `'unsafe-inline'`: removing it needs a per-request
 nonce, and a nonce is only safe once routes are dynamically rendered — a
 build-time nonce baked into prerendered HTML will not match the per-request
@@ -105,6 +110,41 @@ it, so a rejected submission goes back to the review screen instead.
 `npm audit --audit-level=high` in CI, Dependabot weekly PRs. Review tiers,
 the lockfile-diff reading guide, and the compromised-package runbook live
 in [supply-chain.md](supply-chain.md).
+
+**10. Federation spoofing (SEP-0002).** A `name*domain` destination trusts
+whoever controls that domain: a compromised or lookalike domain resolves
+to an attacker's account, and no cryptography in the protocol prevents it.
+Mitigations in `lib/stellar/federation.ts` and the send form:
+
+- **Domain policy:** plain DNS hostnames only. Non-ASCII (homograph)
+  domains are rejected outright rather than warned about — the punycode
+  (`xn--…`) form of a genuine international domain still works, and the
+  confirmation panel shows the exact domain. Embedded credentials, ports,
+  IP literals, and underscores are rejected.
+- **Domain binding:** `stellar.toml` is fetched over HTTPS from the exact
+  domain typed; redirects to plain HTTP or to a different host are
+  rejected, as is a non-HTTPS federation endpoint. When the server echoes
+  `stellar_address`, it must match the queried name and domain.
+- **Strict answer validation:** account id StrKey checksum, memo
+  type/value. Muxed (M…) accounts are rejected, never truncated to the
+  base account. ID/hash memos are rejected because the send builder only
+  attaches text memos — sending without a required memo can lose funds at
+  exchanges/anchors, so a required text memo is applied and locked in the
+  UI while the federated destination stands.
+- **No general TOML parser on remote input:** only the single top-level
+  `FEDERATION_SERVER` key is extracted with a strict line parser
+  (duplicates/malformed values rejected), so the SDK's transitive `toml`
+  advisory stays off the used path. Response bodies are size-capped and
+  every request times out.
+- **Confirmation + freshness:** the UI shows the full resolved account id,
+  domain, and required memo, and requires explicit confirmation.
+  Resolutions cache for 60 seconds with explicit expiry; entering review
+  re-resolves, and a changed account/memo blocks submission until the user
+  re-confirms. Failures map to specific messages and never fall back to
+  treating the input as a raw address.
+- **CSP tradeoff:** federation needs `connect-src https:` (arbitrary
+  domains by design). `script-src` remains `'self'`-only; the widened
+  connect-src is an exfiltration channel only in a post-XSS world.
 
 ## If the user's device is compromised
 
@@ -154,7 +194,7 @@ not accept). Each was reviewed rather than ignored:
 | Advisory (pkg)                                                                       | Severity | Assessment                                                                                                                                               |
 | ------------------------------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Image Optimizer / Server Components DoS, RCEs, cache issues (`next` 14.2.35)         | critical | Not applicable — Nyx configures no `remotePatterns` and no rewrites; fixes land only with Next 16                                                        |
-| `toml` prototype pollution / recursion (transitive via `@stellar/stellar-sdk`)       | high     | Not applicable on used paths — Nyx never calls federation/stellar.toml parsing; only Horizon reads and tx submission                                     |
+| `toml` prototype pollution / recursion (transitive via `@stellar/stellar-sdk`)       | high     | Not applicable on used paths — federation extracts one key with a strict line parser, never the SDK's toml/federation parsing (see threat **10**)        |
 | `@vitest/mocker` path traversal / manual-mock injection (vitest 3.2.7)               | moderate | Dev-only and unused — Nyx never uses `vi.mock` redirect/mocker APIs; CI only runs `vitest run`; the fix requires vitest 5 (Node ≥22)                     |
 | `glob` CLI command injection (via `eslint-config-next` → `@next/eslint-plugin-next`) | high     | Not applicable — the advisory is in the glob **CLI** entry point (`-c/--cmd`); no glob CLI is invoked; pinned to eslint 8 / Next 14, clears with Next 15 |
 | PostCSS stringify XSS                                                                | high     | Dev-only build dependency; no untrusted CSS is processed; clears only with Next 16                                                                       |
