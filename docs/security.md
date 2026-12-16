@@ -102,7 +102,9 @@ Submissions are **never** retried: repeating a signed payment can double-spend
 it, so a rejected submission goes back to the review screen instead.
 
 **8. Supply chain.** Exact-pinned dependencies, lockfile committed,
-`npm audit --audit-level=high` in CI, Dependabot weekly PRs.
+`npm audit --audit-level=high` in CI, Dependabot weekly PRs. Review tiers,
+the lockfile-diff reading guide, and the compromised-package runbook live
+in [supply-chain.md](supply-chain.md).
 
 ## If the user's device is compromised
 
