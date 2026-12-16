@@ -21,6 +21,7 @@ import {
 } from "../lib/stellar/validation";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
+import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * Send flow: form -> validation -> review (with fee estimate) -> in-memory
@@ -95,7 +96,7 @@ export function SendForm() {
     try {
       setFeeXlm(estimateFeeXlm(1, await fetchBaseFee()));
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       setFeeXlm(null);
       setError("Could not estimate the network fee. You can still continue.");
     }
@@ -119,7 +120,7 @@ export function SendForm() {
       try {
         baseFee = await fetchBaseFee();
       } catch (e) {
-        console.error(e);
+        console.error(friendlyErrorMessage(e));
       }
       const liveFee = baseFee !== undefined ? estimateFeeXlm(1, baseFee) : null;
       if (liveFee && feeXlm && liveFee !== feeXlm) {
@@ -151,7 +152,7 @@ export function SendForm() {
         void refresh();
       }
     } catch (e) {
-      console.error(e);
+      console.error(friendlyErrorMessage(e));
       // A sequence conflict means the account changed under this form (another
       // tab or a payment that landed first). Re-read it so the retry works.
       if (e instanceof SequenceConflictError) void refresh();

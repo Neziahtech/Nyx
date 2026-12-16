@@ -120,11 +120,17 @@ Advise users (and remember when testing):
 
 ## Logging discipline
 
-User-facing errors are plain language. Raw errors are logged with
-`console.error` only (ESLint enforces `no-console` with an `error`
-exception). No key material ever exists in logs by design: `lib/wallet/`
-never logs secrets, and screens scrub the plaintext key and password from
-component state as soon as encryption completes.
+User-facing errors are plain language, and **raw errors are never rendered
+or logged**: Horizon/SDK errors can embed request payloads, so every
+error surface — DOM and `console.error` alike (ESLint enforces `no-console`
+with an `error` exception) — goes through `friendlyErrorMessage` in
+`lib/errors.ts`, which maps known Horizon shapes to plain language, masks
+secret-shaped strings (secret keys, signed XDR, password-like fields) via
+`redactSensitive`, and degrades unknowns to a generic message. Public keys
+and transaction hashes stay readable for support. No key material ever
+exists in logs by design: `lib/wallet/` never logs secrets, and screens
+scrub the plaintext key and password from component state as soon as
+encryption completes.
 
 ## Out of scope for this phase
 

@@ -23,7 +23,6 @@ import {
 } from "../lib/stellar/account";
 import { submitSignedTransaction } from "../lib/stellar/payments";
 import {
-  WalletLockedError,
   getPublicKey as sessionPublicKey,
   isUnlocked,
   lockSession,
@@ -32,6 +31,7 @@ import {
   subscribeSession,
 } from "../lib/wallet/session";
 import { logoutWallet, walletStored } from "../lib/wallet/wallet";
+import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -53,7 +53,7 @@ interface WalletContextValue {
   /** The account has no on-chain record yet (needs funding). */
   notFunded: boolean;
   status: AccountStatus;
-  /** Plain-language error for the UI; raw details go to console.error. */
+  /** Plain-language, redacted error for the UI (see lib/errors.ts). */
   error: string | null;
   /** Lock the session now; the gate routes to /unlock. */
   lock: () => void;
@@ -80,10 +80,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   // eslint-disable-next-line react-hooks/refs -- mirror of publicKey for use inside callbacks
   keyRef.current = publicKey;
 
-  const friendlyError = useCallback((e: unknown): string => {
-    if (e instanceof WalletLockedError) return e.message;
-    return e instanceof Error ? e.message : "Something went wrong.";
-  }, []);
+  // One safe path for every screen: known Horizon shapes map to plain
+  // language, app messages pass through redacted, unknowns go generic.
+  // WalletLockedError's message is app-authored and passes through as-is.
+  const friendlyError = useCallback((e: unknown): string => friendlyErrorMessage(e), []);
 
   /** Recompute lifecycle status from the keystore + session singletons. */
   const readWalletStatus = useCallback((): WalletStatus => {
@@ -114,7 +114,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           setStatus("ready");
           return;
         }
-        console.error(e);
+        console.error(friendlyErrorMessage(e));
         setError(friendlyError(e));
         setStatus("error");
       }
