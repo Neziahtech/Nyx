@@ -79,9 +79,11 @@ describe("buildAddTrustlineTransaction", () => {
     expect((op.line as Asset).issuer).toBe(ISSUER);
   });
 
-  it("allows trusting an asset issued by the account itself", () => {
-    // Documented current behaviour: no self-issuer guard in the builder
-    // (the network treats it as a no-op trustline for its own asset).
+  it("builds a self-issuer trustline the network will reject", () => {
+    // Documented current behaviour: no self-issuer guard in the builder, so
+    // this builds — but Stellar rejects self-trustlines at submission with
+    // op_self_not_allowed (an issuer needs no trustline for its own asset);
+    // it is not a no-op. describeSubmitError maps that rejection (below).
     const op = onlyOp(
       buildAddTrustlineTransaction({ ...addParams, assetIssuer: SOURCE })
     );
@@ -163,14 +165,21 @@ describe("buildRemoveTrustlineTransaction", () => {
   });
 
   it("blocks removal on unparseable or negative balances", () => {
-    for (const balance of ["abc", "-1", ""]) {
-      // "" parses as Number("") === 0 in the current builder, so it is
-      // treated as zero; pin the others as blocked. See known gaps below.
-      if (balance === "") continue;
+    for (const balance of ["abc", "-1"]) {
       expect(() => buildRemoveTrustlineTransaction({ ...removeParams, balance })).toThrow(
         /balance is zero/
       );
     }
+  });
+
+  it("KNOWN GAP pin: an empty-string balance is treated as zero", () => {
+    // Current behaviour, pinned deliberately: Number("") === 0, so the
+    // builder's zero check passes and a limit-0 removal builds. Callers pass
+    // Horizon balance strings (never ""), so this is unreachable from the UI
+    // today; if the builder is hardened to reject "", this pin should flip
+    // to expecting a throw.
+    const op = onlyOp(buildRemoveTrustlineTransaction({ ...removeParams, balance: "" }));
+    expect(op.limit).toBe("0.0000000");
   });
 
   it("rejects invalid asset code or issuer", () => {
@@ -237,6 +246,50 @@ describe("listing trustlines (getBalances / getReserveInfo)", () => {
     expect(balances[0].limit).toBeUndefined();
   });
 
+  it("KNOWN GAP pin: getBalances drops buying/selling liabilities", () => {
+    // Current behaviour, pinned deliberately: Horizon reports liabilities
+    // per trustline and Stellar blocks removal while they are non-zero, but
+    // getBalances does not carry them through, and the remove builder only
+    // receives `balance`. So a zero-balance trustline with open offers
+    // looks removable here and builds a limit-0 tx the network then rejects
+    // (op_invalid_limit, mapped below). Surfacing liabilities on Balance
+    // and blocking removal on them is the follow-up; when it lands, this
+    // pin should flip to expecting the fields (and the block).
+    const withLiabilities = {
+      subentry_count: 1,
+      balances: [
+        { asset_type: "native", balance: "100.0000000" },
+        {
+          asset_type: "credit_alphanum4",
+          asset_code: "USDC",
+          asset_issuer: ISSUER,
+          balance: "0.0000000",
+          limit: "922337203685.4775807",
+          buying_liabilities: "2.5000000",
+          selling_liabilities: "1.2500000",
+        },
+      ],
+    } as unknown as AccountRecord;
+
+    const usdc = getBalances(withLiabilities)[1];
+    expect(usdc).toEqual({
+      assetCode: "USDC",
+      assetIssuer: ISSUER,
+      total: "0.0000000",
+      limit: "922337203685.4775807",
+    });
+    expect(usdc).not.toHaveProperty("buyingLiabilities");
+    expect(usdc).not.toHaveProperty("sellingLiabilities");
+    expect(usdc).not.toHaveProperty("buying_liabilities");
+    expect(usdc).not.toHaveProperty("selling_liabilities");
+
+    // The downstream consequence: removal builds on the zero balance alone.
+    const op = onlyOp(
+      buildRemoveTrustlineTransaction({ ...addParams, balance: usdc.total })
+    );
+    expect(op.limit).toBe("0.0000000");
+  });
+
   it("reserve grows by 0.5 XLM per sub-entry (trustlines included)", () => {
     expect(getReserveInfo(account)).toMatchObject({
       subentryCount: 2,
@@ -248,9 +301,18 @@ describe("listing trustlines (getBalances / getReserveInfo)", () => {
 });
 
 describe("Horizon error mapping for trustline failures", () => {
+  // stellar-sdk 17 rejects a failed submission with a TransactionFailedError
+  // whose `response` holds the HTTP details, so Horizon's payload sits at
+  // error.response.data.extras.result_codes — not at the top level.
   const withOps = (operations: string[], extra: object = {}) => ({
-    message: "Transaction failed",
-    extras: { result_codes: { transaction: "tx_failed", operations } },
+    message: "Transaction submission failed. Server responded: 400 Bad Request",
+    response: {
+      status: 400,
+      statusText: "Bad Request",
+      data: {
+        extras: { result_codes: { transaction: "tx_failed", operations } },
+      },
+    },
     ...extra,
   });
 
@@ -272,14 +334,47 @@ describe("Horizon error mapping for trustline failures", () => {
     expect(describeSubmitError(withOps(["op_malformed"]))).toMatch(/malformed/);
   });
 
+  it("maps ChangeTrust-specific rejections", () => {
+    expect(describeSubmitError(withOps(["op_no_issuer"]))).toMatch(
+      /issuer account .* does not exist/
+    );
+    expect(describeSubmitError(withOps(["op_invalid_limit"]))).toMatch(
+      /rejected that trustline limit/
+    );
+    expect(describeSubmitError(withOps(["op_self_not_allowed"]))).toMatch(
+      /cannot add a trustline for an asset you issue yourself/
+    );
+  });
+
+  it("still reads the legacy top-level extras shape as a fallback", () => {
+    expect(
+      describeSubmitError({
+        extras: { result_codes: { operations: ["op_low_reserve"] } },
+      })
+    ).toMatch(/minimum XLM reserve/);
+    // The nested SDK 17 shape wins when both are present.
+    expect(
+      describeSubmitError({
+        ...withOps(["op_no_issuer"]),
+        extras: { result_codes: { operations: ["op_low_reserve"] } },
+      })
+    ).toMatch(/issuer account .* does not exist/);
+  });
+
   it("unknown errors do not leak the raw Horizon payload", () => {
     const secret = StrKey.encodeEd25519SecretSeed(new Uint8Array(32).fill(9));
     const out = describeSubmitError(
       withOps(["op_some_future_code"], {
-        extras: {
-          result_codes: { operations: ["op_some_future_code"] },
-          envelope_xdr: secret,
-          result_xdr: "AAAA".repeat(50),
+        response: {
+          status: 400,
+          statusText: "Bad Request",
+          data: {
+            extras: {
+              result_codes: { operations: ["op_some_future_code"] },
+              envelope_xdr: secret,
+              result_xdr: "AAAA".repeat(50),
+            },
+          },
         },
       })
     );
@@ -292,23 +387,34 @@ describe("Horizon error mapping for trustline failures", () => {
       null,
       undefined,
       {},
+      { response: {} },
+      { response: { data: {} } },
+      { response: { data: { extras: {} } } },
+      { response: { data: { extras: { result_codes: {} } } } },
+      {
+        response: {
+          data: { extras: { result_codes: { operations: "op_low_reserve" } } },
+        },
+      },
       { extras: {} },
       { extras: { result_codes: {} } },
-      { extras: { result_codes: { operations: "op_low_reserve" } } },
     ]) {
       expect(() => describeSubmitError(shape)).not.toThrow();
       expect(typeof describeSubmitError(shape)).toBe("string");
     }
+    // A non-array operations field is ignored, not substring-matched.
+    expect(
+      describeSubmitError({
+        response: {
+          data: { extras: { result_codes: { operations: "op_low_reserve" } } },
+        },
+      })
+    ).not.toMatch(/minimum XLM reserve/);
   });
 });
 
-// Known gaps pinned for the maintainer (documented in the PR, not fixed here
-// because the issue scopes this to tests at the boundary):
-// 1. Liabilities: Horizon reports buying/selling liabilities per trustline
-//    and Stellar blocks removal while liabilities are non-zero, but
-//    getBalances drops those fields and the remove builder only receives
-//    `balance` — a zero-balance trustline with open offers would build a
-//    removal tx that the network then rejects.
-// 2. buildRemoveTrustlineTransaction treats balance "" as zero
-//    (Number("") === 0). Callers pass Horizon balance strings, so this is
-//    unreachable from the UI today.
+// Known gaps are pinned as executable tests above (search "KNOWN GAP pin"):
+// liabilities dropped by getBalances, and balance "" treated as zero by the
+// remove builder. Both pin current behaviour; implementing the liabilities
+// block (and hardening the empty balance) can land as follow-ups that flip
+// those pins.

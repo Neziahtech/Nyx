@@ -53,6 +53,11 @@ const SOURCE = StrKey.encodeEd25519PublicKey(new Uint8Array(32));
 const DEST = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
 const ISSUER = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(2));
 
+// stellar-sdk 17 nests Horizon's payload at error.response.data.extras.
+const horizonError = (resultCodes: object) => ({
+  response: { status: 400, data: { extras: { result_codes: resultCodes } } },
+});
+
 describe("buildSendTransaction", () => {
   it("builds a valid native payment transaction", () => {
     const tx = buildSendTransaction({
@@ -196,7 +201,7 @@ describe("submitSignedTransaction (mocked Horizon)", () => {
   it("turns a no-trustline rejection into a readable error", async () => {
     mockSubmit.mockRejectedValue({
       message: "Transaction failed",
-      extras: { result_codes: { operations: ["op_no_trust_line"] } },
+      ...horizonError({ operations: ["op_no_trust_line"] }),
     });
 
     // Build any valid signed tx so submission is actually attempted.
@@ -228,17 +233,13 @@ describe("submitSignedTransaction (mocked Horizon)", () => {
 describe("describeSubmitError", () => {
   it("explains a missing trustline on the destination", () => {
     expect(
-      describeSubmitError({
-        extras: { result_codes: { operations: ["op_no_trust_line"] } },
-      })
+      describeSubmitError(horizonError({ operations: ["op_no_trust_line"] }))
     ).toMatch(/recipient does not have a trustline/);
   });
 
   it("explains an unfunded destination", () => {
     expect(
-      describeSubmitError({
-        extras: { result_codes: { operations: ["op_account_not_found"] } },
-      })
+      describeSubmitError(horizonError({ operations: ["op_account_not_found"] }))
     ).toMatch(/does not exist yet/);
   });
 
@@ -335,9 +336,7 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
 });
 
 describe("describeSubmitError — transaction-level codes", () => {
-  const withTx = (transaction: string) => ({
-    extras: { result_codes: { transaction } },
-  });
+  const withTx = (transaction: string) => horizonError({ transaction });
 
   it("explains a stale sequence", () => {
     expect(describeSubmitError(withTx("tx_bad_seq"))).toMatch(/account changed/);
@@ -360,16 +359,12 @@ describe("describeSubmitError — transaction-level codes", () => {
   });
 
   it("explains operation-level reserve and line-full failures", () => {
-    expect(
-      describeSubmitError({
-        extras: { result_codes: { operations: ["op_low_reserve"] } },
-      })
-    ).toMatch(/minimum XLM reserve/);
-    expect(
-      describeSubmitError({
-        extras: { result_codes: { operations: ["op_line_full"] } },
-      })
-    ).toMatch(/trustline limit/);
+    expect(describeSubmitError(horizonError({ operations: ["op_low_reserve"] }))).toMatch(
+      /minimum XLM reserve/
+    );
+    expect(describeSubmitError(horizonError({ operations: ["op_line_full"] }))).toMatch(
+      /trustline limit/
+    );
   });
 
   it("explains rate limiting instead of echoing Horizon", () => {
@@ -381,24 +376,18 @@ describe("describeSubmitError — transaction-level codes", () => {
 
 describe("isSequenceConflict", () => {
   it("detects tx_bad_seq", () => {
-    expect(
-      isSequenceConflict({ extras: { result_codes: { transaction: "tx_bad_seq" } } })
-    ).toBe(true);
+    expect(isSequenceConflict(horizonError({ transaction: "tx_bad_seq" }))).toBe(true);
   });
 
   it("is false for other rejections", () => {
-    expect(
-      isSequenceConflict({
-        extras: { result_codes: { operations: ["op_underfunded"] } },
-      })
-    ).toBe(false);
+    expect(isSequenceConflict(horizonError({ operations: ["op_underfunded"] }))).toBe(
+      false
+    );
     expect(isSequenceConflict(new Error("boom"))).toBe(false);
   });
 
   it("surfaces a sequence conflict as its own error type", async () => {
-    mockSubmit.mockRejectedValue({
-      extras: { result_codes: { transaction: "tx_bad_seq" } },
-    });
+    mockSubmit.mockRejectedValue(horizonError({ transaction: "tx_bad_seq" }));
 
     const keypair = Keypair.random();
     const account = new Account(
