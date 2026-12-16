@@ -154,16 +154,22 @@ function resultCodes(error: unknown): {
   transaction?: string;
   operations: string[];
 } {
-  const codes = (
-    error as {
-      extras?: {
-        result_codes?: { transaction?: string; operations?: string[] };
-      };
-    }
-  )?.extras?.result_codes;
+  // stellar-sdk 17 wraps a rejected submission in a TransactionFailedError
+  // whose `response` is the HTTP response details, so Horizon's payload —
+  // `extras.result_codes` included — lives at `error.response.data.extras`.
+  // Older shapes (and hand-built errors) put `extras` at the top level, so
+  // keep that as a fallback; the nested shape wins when both are present.
+  type ResultCodes = { transaction?: unknown; operations?: unknown };
+  const err = error as {
+    response?: { data?: { extras?: { result_codes?: ResultCodes } } };
+    extras?: { result_codes?: ResultCodes };
+  } | null;
+  const codes = err?.response?.data?.extras?.result_codes ?? err?.extras?.result_codes;
   return {
-    transaction: codes?.transaction,
-    operations: codes?.operations ?? [],
+    transaction: typeof codes?.transaction === "string" ? codes.transaction : undefined,
+    operations: Array.isArray(codes?.operations)
+      ? codes.operations.filter((op): op is string => typeof op === "string")
+      : [],
   };
 }
 
@@ -225,6 +231,15 @@ export function describeSubmitError(error: unknown): string {
   }
   if (ops.includes("op_line_full")) {
     return "The recipient's trustline limit for this asset is already full.";
+  }
+  if (ops.includes("op_no_issuer")) {
+    return "The issuer account for this asset does not exist on this network. Check the issuer address and try again.";
+  }
+  if (ops.includes("op_invalid_limit")) {
+    return "The network rejected that trustline limit. If you are removing this trustline, clear its balance and any open offers first.";
+  }
+  if (ops.includes("op_self_not_allowed")) {
+    return "You cannot add a trustline for an asset you issue yourself — your account already holds its own asset without a trustline.";
   }
   if (ops.includes("op_malformed")) {
     return "The network rejected this payment as malformed. This looks like a Nyx bug — please report it with the details.";

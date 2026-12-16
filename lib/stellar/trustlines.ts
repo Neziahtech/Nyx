@@ -16,8 +16,11 @@ import { isValidAddress, isValidAssetCode, isValidIssuer } from "./validation";
  * is zero.
  */
 
-/** The limit that means "unlimited" in Stellar (int64 max). */
-export const UNLIMITED_LIMIT = "9223372036854775807";
+/**
+ * The limit that means "unlimited" in Stellar: int64-max stroops expressed
+ * as a decimal amount, which is the form changeTrust limits take.
+ */
+export const UNLIMITED_LIMIT = "922337203685.4775807";
 
 export interface TrustlineParams {
   /** Public key of the connected account. */
