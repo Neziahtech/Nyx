@@ -530,6 +530,23 @@ describe("freshness label", () => {
     );
   });
 
+  it("ages as `now` advances (the dashboard ticks `now` every 15s)", () => {
+    // Same fetchedAt, successive clock readings: the label the ticking
+    // dashboard re-renders must move on instead of freezing at load.
+    const fetchedAt = new Date(now.getTime() - 10_000);
+    expect(formatFreshnessLabel(fetchedAt, now)).toBe("Updated just now.");
+    expect(formatFreshnessLabel(fetchedAt, new Date(now.getTime() + 60_000))).toBe(
+      "Updated 1 minute ago."
+    );
+    expect(formatFreshnessLabel(fetchedAt, new Date(now.getTime() + 10 * 60_000))).toBe(
+      "Updated 10 minutes ago."
+    );
+    // Cleared on lock/logout/error: unknown, never the stale age.
+    expect(formatFreshnessLabel(null, new Date(now.getTime() + 60_000))).toContain(
+      "Freshness unknown"
+    );
+  });
+
   it("unknown or invalid fetch times are labelled, never shown as current", () => {
     expect(formatFreshnessLabel(undefined, now)).toContain("Freshness unknown");
     expect(formatFreshnessLabel(null, now)).toContain("Freshness unknown");

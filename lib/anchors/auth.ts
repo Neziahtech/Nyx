@@ -266,6 +266,8 @@ export async function authenticateWithAnchor(
     challengeResponse = await fetchFn(challengeUrl.toString(), {
       method: "GET",
       headers: { Accept: "application/json" },
+      // Never follow a redirect away from the allowlisted auth endpoint.
+      redirect: "error",
       signal: deps.signal,
     });
   } catch {
@@ -311,6 +313,8 @@ export async function authenticateWithAnchor(
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ transaction: signedXdr }),
+      // The signed challenge must only ever go to the allowlisted endpoint.
+      redirect: "error",
       signal: deps.signal,
     });
   } catch {

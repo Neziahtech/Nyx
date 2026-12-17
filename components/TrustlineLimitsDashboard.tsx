@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Badge } from "./ui/Badge";
 import { Card, CardTitle } from "./ui/Card";
@@ -314,7 +314,25 @@ export function TrustlineLimitsDashboard({
   }, [derived, filter, sortKey]);
 
   const fetchedDate = parseFetchedAt(fetchedAt);
-  const freshness = formatFreshnessLabel(fetchedAt, now ?? new Date());
+  // The freshness label must age while the page sits open: without a
+  // tick it would keep saying "Updated just now" forever. Re-render on
+  // an interval (the label's finest step is the 45s "just now" edge,
+  // then whole minutes) unless a fixed `now` was supplied for tests.
+  const [tickNow, setTickNow] = useState(() => new Date());
+  const ticking = now === undefined && fetchedDate !== null;
+  useEffect(() => {
+    if (!ticking) return;
+    const id = setInterval(() => setTickNow(new Date()), 15_000);
+    return () => clearInterval(id);
+  }, [ticking]);
+  // Clamp to the fetch time: right after a refresh the tick clock can
+  // lag the new fetchedAt by up to one interval, which must read as
+  // "just now", not "fetch time is in the future".
+  const tickedNow =
+    fetchedDate !== null && tickNow.getTime() < fetchedDate.getTime()
+      ? fetchedDate
+      : tickNow;
+  const freshness = formatFreshnessLabel(fetchedAt, now ?? tickedNow);
 
   const excludedNote = (() => {
     if (!derived?.ok) return null;

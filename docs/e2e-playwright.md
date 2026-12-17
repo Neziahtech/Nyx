@@ -39,7 +39,7 @@ All specs run Chromium-only against mocked Horizon (see "Determinism").
 | `e2e/dashboard.spec.ts`     | Unfunded empty state with Friendbot link (asserted, never followed); funded balances with spendable-after-reserves, reserve explanation, issued-asset row; Horizon 500 surfaces the plain-language error with Retry.                                                                                                                                    |
 | `e2e/receive.spec.ts`       | Receive address equals the created wallet, QR SVG renders, explorer link, Copy puts the exact address on the clipboard.                                                                                                                                                                                                                                 |
 | `e2e/send.spec.ts`          | Validation: bad destination, 8-decimal amount, 29-byte memo, zero amount, above-spendable naming the spendable balance — all block review, nothing submitted. Review shows destination/asset/amount/memo/fee; Back keeps the form; Confirm submits against the mock and shows the tx hash. `op_no_trust_line` rejection is explained in plain language. |
-| `e2e/trustlines.spec.ts`    | Existing trustline lists code, full issuer, balance, and cannot be removed at non-zero balance; empty state; add-form validation; mocked add success; zero-balance remove after confirmation.                                                                                                                                                           |
+| `e2e/trustlines.spec.ts`    | Existing trustline lists code, full issuer, balance, and cannot be removed at non-zero balance; empty state; add-form validation; mocked add success; zero-balance remove after confirmation. Locators are scoped to the existing-trustlines / add-trustline card sections with exact names (see "Selectors").                                          |
 | `e2e/history.spec.ts`       | Sent row with memo and explorer link; received failed row with badge and no link; "Load more" appends the older page once and stops; empty history state.                                                                                                                                                                                               |
 
 ## Design decisions
@@ -92,7 +92,18 @@ Scenarios are selected per spec, e.g.
 
 Role/label/text selectors from the real components (`getByRole`,
 `getByLabel`, `getByText`); the app has no `data-testid` attributes and
-adding them is an app-code change outside this issue. Two places use
+adding them is an app-code change outside this issue. Where a page repeats
+the same text in several cards, locators are scoped to the card's
+`<section>` (filtered by its exact heading) and use exact names — the
+trustlines page is the worked example: the asset-search card's label
+starts with "Asset code…" (so a substring `getByLabel("Asset code")` is
+ambiguous against the add form), and the limits dashboard repeats asset
+codes, issuers, and balances already shown in the existing-trustlines
+card. Unscoped substring locators there would fail Playwright strict
+mode or, worse, assert against the wrong card. Asserted error strings
+must be copied from the component, not paraphrased — e.g. the send
+destination error includes its federated-address alternative
+(`components/SendForm.tsx`), and the spec asserts that exact string. Two places use
 structural locators, documented in the specs: the backup screen's `<code>`
 blocks (public key first) and the receive QR `<svg>`. The QR's payload
 cannot be decoded from the DOM — `qrcode.react` renders paths with no
@@ -183,11 +194,17 @@ as verification, not a formality:
 5. `npm run lint`, `npm run typecheck` (after removing `@ts-nocheck`),
    `npm test`, and `npm run build` still pass; run Prettier over `e2e/`,
    `playwright.config.ts`, and this file.
+6. The trustlines spec's section-scoped locators: confirm each card
+   `<section>` filter resolves to exactly one section and the exact-label
+   lookups (`Asset code`, `Issuer address`) hit the add form, not the
+   asset-search card.
 
 ## Extending the suite
 
 - New flow: add `e2e/<flow>.spec.ts`, call `mockHorizon` before `goto`,
-  seed with `createWalletViaUi`, assert with web-first matchers.
+  seed with `createWalletViaUi`, assert with web-first matchers. Scope
+  locators to their card section with exact names whenever another card
+  on the page repeats the text or label prefix.
 - New Horizon behaviour: extend `HorizonScenario` and the route handler in
   `e2e/fixtures/horizon.ts`; keep payloads faithful to real Horizon shapes
   and assert `unexpectedHorizon` is empty where practical.

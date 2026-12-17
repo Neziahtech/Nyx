@@ -8,9 +8,13 @@ import { isValidAddress, isValidAssetCode, isValidIssuer } from "./validation";
  * identifies nothing — anyone can issue a copycat `USDC` — so every result
  * here is keyed, ranked, and displayed by code+issuer, and nothing in this
  * module endorses any issuer as "official". "Pinned" means only that the
- * caller passed the issuer in `pinnedIssuers` (e.g. issuers the user has
- * chosen to trust before); pinned issuers rank first, but the UI must label
- * them as pinned by the user, never as verified/official.
+ * caller passed the issuer in `pinnedIssuers` as an explicit user pin;
+ * pinned issuers rank first and the UI must label them as pinned by the
+ * user, never as verified/official. Issuers the account already has a
+ * trustline to are a different thing (`trustedIssuers` / `alreadyTrusted`):
+ * they are labelled "Already trusted", rank after real pins, and — unlike
+ * pins — do NOT suppress the copycat warning, because an existing trustline
+ * may itself have been added in error and must not launder a lookalike.
  *
  * Data source: Horizon asset discovery (`GET {horizonUrl}/assets` with
  * `asset_code` and/or `asset_issuer`), because it reflects the configured
@@ -29,9 +33,10 @@ import { isValidAddress, isValidAssetCode, isValidIssuer } from "./validation";
  *   2. pinned issuer — a small pinned issuer beats a copycat with a huge
  *      trustline count, because counts can be inflated and pinning is the
  *      user's own prior decision;
- *   3. trustline count, descending (unknown counts last);
- *   4. has a home domain before not having one;
- *   5. asset code, then issuer, ascending by code unit (not locale), so
+ *   3. already-trusted issuer (existing trustline; warning NOT suppressed);
+ *   4. trustline count, descending (unknown counts last);
+ *   5. has a home domain before not having one;
+ *   6. asset code, then issuer, ascending by code unit (not locale), so
  *      ties always resolve the same way regardless of source order.
  *
  * Horizon `/assets` records do not reliably carry `home_domain` (it lives
@@ -48,7 +53,7 @@ export const DEFAULT_MAX_PAGES = 5;
 export const DEFAULT_PAGE_SIZE = 200;
 /** Debounce delay the search UI should use, in milliseconds. */
 export const SEARCH_DEBOUNCE_MS = 300;
-/** Cap on supplemental pinned-issuer lookups per code search. */
+/** Cap on supplemental pinned/already-trusted lookups per code search. */
 const MAX_PINNED_LOOKUPS = 8;
 
 /** An asset entry supplied by the caller (curated list / pinned metadata). */
@@ -96,13 +101,19 @@ export interface AssetCandidate {
 export interface AssetSearchResult extends AssetCandidate {
   /** Issuer was in the caller-supplied pinned set. Not an endorsement. */
   pinned: boolean;
+  /**
+   * Issuer is one the account already trusts (existing trustline). Purely
+   * informational: it never suppresses `copycat` and is not a pin.
+   */
+  alreadyTrusted: boolean;
   /** Code matches the searched code exactly, case-sensitively. */
   exactCodeMatch: boolean;
   /**
    * Another issuer in the result set uses the same (or a confusable/case
    * variant of the) code and this result is not the pinned one. When no
-   * issuer is pinned, every same-code result is flagged: the user must
-   * verify the full issuer for any of them.
+   * issuer is pinned, every same-code result is flagged — including
+   * already-trusted ones: the user must verify the full issuer for any
+   * of them.
    */
   copycat: boolean;
   /** Code contains non-ASCII lookalike characters; display it escaped. */
@@ -120,12 +131,30 @@ export interface AssetSearchOutcome {
   truncated: boolean;
   /** Distinct matches found before capping (a lower bound if truncated). */
   totalFound: number;
+  /**
+   * Supplemental direct lookups for pinned/already-trusted issuers that
+   * were missing from a truncated result set and failed. Non-zero means
+   * such an issuer may exist but could not be checked; the notice says
+   * so too. Never silently swallowed.
+   */
+  priorityLookupFailures: number;
+  /**
+   * Missing pinned/already-trusted issuers that were not looked up at
+   * all because the per-search lookup cap was reached. Non-zero means
+   * the priority check was incomplete; the notice says so too.
+   */
+  priorityLookupsSkipped: number;
 }
 
 /** Structural subset of `fetch` so tests can inject a mock. */
 export type FetchLike = (
   url: string,
-  init?: { signal?: AbortSignal; headers?: Record<string, string> }
+  init?: {
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+    /** Always "error": a redirect off the documented source is a failure. */
+    redirect?: "error";
+  }
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -139,6 +168,12 @@ export interface SearchAssetsOptions {
   horizonUrl?: string;
   /** Issuers the user has pinned. Invalid/secret-shaped entries are ignored. */
   pinnedIssuers?: Iterable<string>;
+  /**
+   * Issuers the account already has trustlines to. Labelled "Already
+   * trusted", ranked after pins, and never suppress copycat warnings.
+   * Invalid/secret-shaped entries are ignored.
+   */
+  trustedIssuers?: Iterable<string>;
   /** Curated entries merged into results and used alone on outage. */
   curatedAssets?: readonly CuratedAsset[];
   /** Aborts the search; aborted searches reject instead of degrading. */
@@ -358,9 +393,11 @@ function dedupeCandidates(candidates: AssetCandidate[]): AssetCandidate[] {
 export function rankAssetResults(
   candidates: readonly AssetCandidate[],
   query: AssetSearchQuery,
-  pinnedIssuers?: Iterable<string>
+  pinnedIssuers?: Iterable<string>,
+  trustedIssuers?: Iterable<string>
 ): AssetSearchResult[] {
   const pinned = validPinnedSet(pinnedIssuers);
+  const trusted = validPinnedSet(trustedIssuers);
   const queryCode =
     query.kind === "code" || query.kind === "code-issuer" ? query.code : null;
 
@@ -385,6 +422,7 @@ export function rankAssetResults(
     return {
       ...candidate,
       pinned: isPinned,
+      alreadyTrusted: trusted.has(candidate.issuer),
       exactCodeMatch: queryCode !== null && candidate.code === queryCode,
       copycat: sharedCode && !isPinned && !exactIssuer,
       confusableCode: hasUnicodeConfusable(candidate.code),
@@ -394,6 +432,7 @@ export function rankAssetResults(
   results.sort((a, b) => {
     if (a.exactCodeMatch !== b.exactCodeMatch) return a.exactCodeMatch ? -1 : 1;
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (a.alreadyTrusted !== b.alreadyTrusted) return a.alreadyTrusted ? -1 : 1;
     const countA = a.trustlineCount ?? -1;
     const countB = b.trustlineCount ?? -1;
     if (countA !== countB) return countB - countA;
@@ -416,9 +455,10 @@ export function capAssetResults(
   candidates: readonly AssetCandidate[],
   query: AssetSearchQuery,
   pinnedIssuers: Iterable<string> | undefined,
-  maxResults: number
+  maxResults: number,
+  trustedIssuers?: Iterable<string>
 ): { results: AssetSearchResult[]; truncated: boolean; totalFound: number } {
-  const ranked = rankAssetResults(candidates, query, pinnedIssuers);
+  const ranked = rankAssetResults(candidates, query, pinnedIssuers, trustedIssuers);
   const cap = Math.max(1, Math.floor(maxResults) || 1);
   return {
     results: ranked.slice(0, cap),
@@ -429,12 +469,18 @@ export function capAssetResults(
 
 function sanitizeHomeDomain(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  // Strip controls, zero-width and bidi-override characters that could
-  // visually spoof the domain, then require a plain dotted hostname.
-  const cleaned = value
-    .replace(/[\u0000-\u0020\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
-    .trim()
-    .toLowerCase();
+  // Reject — never rewrite — a domain containing controls, whitespace,
+  // zero-width or bidi-override characters that could visually spoof it.
+  // Stripping them would display a different domain from the one the
+  // issuer actually declared (e.g. "exam\u202eple.com" shown as the
+  // clean "example.com"), manufacturing trust the data does not carry.
+  // A spoiled domain is shown as unknown instead.
+  if (/[\u0000-\u0020\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value)) {
+    return null;
+  }
+  // DNS names are case-insensitive, so lowercasing is canonicalisation,
+  // not a rewrite of a different name.
+  const cleaned = value.toLowerCase();
   if (cleaned.length === 0 || cleaned.length > 253) return null;
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cleaned)) return null;
   return cleaned;
@@ -557,6 +603,10 @@ async function fetchAssetsPage(
     response = await fetchFn(url, {
       signal,
       headers: { Accept: "application/json" },
+      // Never follow a redirect: the query must only reach the documented
+      // Horizon origin. A redirecting endpoint fails closed (outage
+      // fallback) instead of silently sending the query elsewhere.
+      redirect: "error",
     });
   } catch (error) {
     if (isAbort(error, signal)) throw error;
@@ -681,12 +731,15 @@ export async function searchAssets(
       notice: query.kind === "invalid" ? query.message : null,
       truncated: false,
       totalFound: 0,
+      priorityLookupFailures: 0,
+      priorityLookupsSkipped: 0,
     };
   }
 
   const fetchFn = options.fetchFn ?? defaultFetch;
   const horizonBase = new URL(options.horizonUrl ?? stellarConfig.horizonUrl);
   const pinned = validPinnedSet(options.pinnedIssuers);
+  const trusted = validPinnedSet(options.trustedIssuers);
   const curated = matchingCurated(options.curatedAssets ?? CURATED_ASSETS, query);
   const maxResults = options.maxResults ?? DEFAULT_MAX_RESULTS;
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? DEFAULT_MAX_PAGES) || 1);
@@ -727,57 +780,120 @@ export async function searchAssets(
       url = next;
     }
 
-    // A pinned exact match must survive pagination caps even if Horizon
-    // buried it behind hundreds of copycats: look pinned issuers up
-    // directly by code+issuer (bounded, and only to the same source).
-    if (query.kind === "code" && pinned.size > 0) {
-      const lookups = [...pinned].slice(0, MAX_PINNED_LOOKUPS).map(async (issuer) => {
-        try {
-          const page = await fetchAssetsPage(
-            assetsUrl(horizonBase, { code: query.code, issuer }, 1),
-            fetchFn,
-            signal
-          );
-          return page.candidates;
-        } catch (error) {
-          if (isAbort(error, signal)) throw error;
-          return [] as AssetCandidate[]; // main results already succeeded
-        }
-      });
-      for (const found of await Promise.all(lookups)) candidates.push(...found);
-    }
-
     // Never trust the source to have filtered: a CODE:ISSUER query must
     // resolve to exactly that asset (or not-found), an issuer query to
     // that issuer's assets, and a code query to that code plus its case /
     // confusable variants (kept so they can be warned about).
-    const relevant = candidates.filter((candidate) =>
-      query.kind === "code-issuer"
-        ? candidate.code === query.code && candidate.issuer === query.issuer
-        : query.kind === "issuer"
-          ? candidate.issuer === query.issuer
-          : confusableSkeleton(candidate.code) === confusableSkeleton(query.code)
+    const relevantOf = (all: AssetCandidate[]) =>
+      all.filter((candidate) =>
+        query.kind === "code-issuer"
+          ? candidate.code === query.code && candidate.issuer === query.issuer
+          : query.kind === "issuer"
+            ? candidate.issuer === query.issuer
+            : confusableSkeleton(candidate.code) === confusableSkeleton(query.code)
+      );
+
+    // A pinned/already-trusted exact match must survive pagination caps
+    // even if Horizon buried it behind hundreds of copycats — but only
+    // pay for direct lookups when they can change the answer: the issuer
+    // is not already among the candidates AND the result set is actually
+    // truncated (page cap hit, unsafe next link, or more distinct
+    // matches than will be shown). On an exhaustive, untruncated search
+    // a missing issuer simply has no such asset; looking it up again
+    // would only add requests. Lookups are bounded, and neither hitting
+    // the bound nor a failed lookup is silent: both are counted on the
+    // outcome and named in the notice.
+    let priorityLookupFailures = 0;
+    let priorityLookupsSkipped = 0;
+    if (query.kind === "code" && (pinned.size > 0 || trusted.size > 0)) {
+      const foundIssuers = new Set(
+        [...relevantOf(candidates), ...curated]
+          .filter((c) => c.code === query.code)
+          .map((c) => c.issuer)
+      );
+      const missing = [...new Set([...pinned, ...trusted])].filter(
+        (issuer) => !foundIssuers.has(issuer)
+      );
+      const truncatedSoFar =
+        moreOnServer ||
+        capAssetResults(
+          [...relevantOf(candidates), ...curated],
+          query,
+          pinned,
+          maxResults,
+          trusted
+        ).truncated;
+      if (missing.length > 0 && truncatedSoFar) {
+        const attempted = missing.slice(0, MAX_PINNED_LOOKUPS);
+        priorityLookupsSkipped = missing.length - attempted.length;
+        const lookups = attempted.map(async (issuer) => {
+          try {
+            const page = await fetchAssetsPage(
+              assetsUrl(horizonBase, { code: query.code, issuer }, 1),
+              fetchFn,
+              signal
+            );
+            return page.candidates;
+          } catch (error) {
+            if (isAbort(error, signal)) throw error;
+            priorityLookupFailures += 1;
+            return [] as AssetCandidate[];
+          }
+        });
+        for (const found of await Promise.all(lookups)) candidates.push(...found);
+      }
+    }
+
+    const relevant = relevantOf(candidates);
+    const capped = capAssetResults(
+      [...relevant, ...curated],
+      query,
+      pinned,
+      maxResults,
+      trusted
     );
-    const capped = capAssetResults([...relevant, ...curated], query, pinned, maxResults);
     const truncated = capped.truncated || moreOnServer;
+    const notices: string[] = [];
+    if (truncated) {
+      notices.push(
+        `Showing ${capped.results.length} assets; more matches exist. ` +
+          "Exact, pinned, and already-trusted assets are shown first — " +
+          "paste CODE:ISSUER to pinpoint one asset."
+      );
+    } else if (capped.results.length === 0) {
+      notices.push(notFoundMessage(query));
+    }
+    if (priorityLookupsSkipped > 0) {
+      notices.push(
+        `${priorityLookupsSkipped} pinned/already-trusted issuer${
+          priorityLookupsSkipped === 1 ? " was" : "s were"
+        } not checked directly (lookup limit ${MAX_PINNED_LOOKUPS}), so ` +
+          "one may be missing from these results — paste CODE:ISSUER to " +
+          "check a specific issuer."
+      );
+    }
+    if (priorityLookupFailures > 0) {
+      notices.push(
+        `Could not check ${priorityLookupFailures} pinned/already-trusted ` +
+          `issuer${priorityLookupFailures === 1 ? "" : "s"} directly, so ` +
+          "one may be missing from these results — try again, or paste " +
+          "CODE:ISSUER to check a specific issuer."
+      );
+    }
     return {
       query,
       results: capped.results,
       source: "horizon",
-      notice: truncated
-        ? `Showing ${capped.results.length} assets; more matches exist. ` +
-          "Exact and pinned assets are shown first — paste CODE:ISSUER " +
-          "to pinpoint one asset."
-        : capped.results.length === 0
-          ? notFoundMessage(query)
-          : null,
+      notice: notices.length > 0 ? notices.join(" ") : null,
       truncated,
       totalFound: capped.totalFound,
+      priorityLookupFailures,
+      priorityLookupsSkipped,
     };
   } catch (error) {
     if (isAbort(error, signal)) throw error;
     if (!(error instanceof HorizonUnavailableError)) throw error;
-    const capped = capAssetResults(curated, query, pinned, maxResults);
+    const capped = capAssetResults(curated, query, pinned, maxResults, trusted);
     return {
       query,
       results: capped.results,
@@ -791,6 +907,8 @@ export async function searchAssets(
             "show until discovery is back."),
       truncated: capped.truncated,
       totalFound: capped.totalFound,
+      priorityLookupFailures: 0,
+      priorityLookupsSkipped: 0,
     };
   }
 }

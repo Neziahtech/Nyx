@@ -114,11 +114,15 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           setBalances([]);
           setReserve(null);
           setNotFunded(true);
+          setFetchedAt(null);
           setStatus("ready");
           return;
         }
         console.error(friendlyErrorMessage(e));
         setError(friendlyError(e));
+        // A failed refresh must not leave the previous fetch time
+        // labelling stale data as fresh.
+        setFetchedAt(null);
         setStatus("error");
       }
     },
@@ -131,6 +135,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setReserve(null);
     setNotFunded(false);
     setError(null);
+    // Lock/logout (both route through here) must not leave a fetch time
+    // behind for the next session to inherit as "fresh".
+    setFetchedAt(null);
   }, []);
 
   /**

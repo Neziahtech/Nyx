@@ -19,6 +19,7 @@ import {
   markPendingReturned,
   parseAnchorCallback,
   parseReturnParams,
+  shouldAcceptAnchorCallback,
   updatePendingStatus,
   type AnchorConfig,
   type AnchorDirection,
@@ -104,7 +105,7 @@ export function AnchorFlow({
     const records = loadPendingRecords(anchors, storage);
     const ret =
       typeof window === "undefined" ? null : parseReturnParams(window.location.search);
-    if (ret && records.some((r) => r.id === ret.id)) {
+    if (ret && shouldAcceptAnchorCallback(ret, null, records)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reload recovery from localStorage on mount
       setPending(markPendingReturned(ret.id, ret.status, anchors, storage));
       setReturned(ret);
@@ -139,14 +140,23 @@ export function AnchorFlow({
   }, [client, friendlyError]);
 
   // Strict callback listener: parseAnchorCallback enforces exact origin +
-  // exact popup-window source; forged messages are ignored silently.
+  // exact popup-window source, and the transaction id must match the active
+  // session or a still-pending record for this anchor. Forged messages and
+  // callbacks for sessions Nyx does not know (unknown, dismissed, expired,
+  // or already returned) are ignored silently — they mark nothing returned
+  // and are never shown as a result.
   useEffect(() => {
     if (!anchor) return;
     const onMessage = (event: MessageEvent) => {
       const callback = parseAnchorCallback(event, anchor, popupRef.current);
       if (!callback) return;
-      const active = sessionRef.current;
-      if (active && callback.id !== active.id) return;
+      const known = shouldAcceptAnchorCallback(
+        callback,
+        sessionRef.current?.id,
+        loadPendingRecords(anchors, storage),
+        anchor.id
+      );
+      if (!known) return;
       setPending(markPendingReturned(callback.id, callback.status, anchors, storage));
       setReturned(callback);
       setStage("returned");
@@ -245,6 +255,11 @@ export function AnchorFlow({
       url: record.interactiveUrl,
       direction: record.direction,
       assetCode: record.assetCode,
+      // Shown on the interstitial before launch. `null` (deliberately not
+      // specified) and legacy `undefined` (unknown) both render as
+      // "confirm at the anchor" rather than inventing a figure.
+      amount: record.amount ?? undefined,
+      memo: record.memo ?? undefined,
       resumed: true,
     });
     setStage("leaving");
@@ -290,6 +305,13 @@ export function AnchorFlow({
                 ? `returned${record.status ? ` (${record.status})` : ""}`
                 : "pending"}
             </p>
+            {(record.amount || record.memo) && (
+              <p className="mt-1 break-all text-xs text-dim">
+                {record.amount ? `Amount ${record.amount} ${record.assetCode}` : null}
+                {record.amount && record.memo ? " · " : null}
+                {record.memo ? `Memo ${record.memo}` : null}
+              </p>
+            )}
             <p className="mt-1 break-all font-mono text-xs text-dim">
               Transaction {record.id}
             </p>
@@ -382,6 +404,25 @@ export function AnchorFlow({
             , which handles identity checks and payment details. Nyx never sees or holds
             your fiat, and the anchor cannot move funds from your wallet.
           </p>
+          {/* Amount/memo this exact session was created with — especially
+              on resume, so the figures are confirmed before relaunching
+              instead of silently carrying whatever was entered earlier. */}
+          <dl className="mt-3 space-y-1 text-sm text-ink">
+            <div className="flex gap-2">
+              <dt className="font-medium">Amount:</dt>
+              <dd className="break-all">
+                {session.amount
+                  ? `${session.amount} ${session.assetCode}`
+                  : "not specified in Nyx — confirm it on the anchor site"}
+              </dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-medium">Memo:</dt>
+              <dd className="break-all">
+                {session.memo ?? "none specified in Nyx — confirm on the anchor site"}
+              </dd>
+            </div>
+          </dl>
           <p className="mt-2 break-all font-mono text-xs text-dim">
             Anchor transaction {session.id} — saved on this device, so you can come back
             to this page to resume or check it.

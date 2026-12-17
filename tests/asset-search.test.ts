@@ -55,7 +55,10 @@ function page(records: unknown[], nextHref?: string): PageResponse {
 
 /** Fetch mock answering from a handler; records every URL it was given. */
 function mockFetch(
-  handler: (url: string, init?: { signal?: AbortSignal }) => Promise<PageResponse>
+  handler: (
+    url: string,
+    init?: { signal?: AbortSignal; redirect?: string }
+  ) => Promise<PageResponse>
 ) {
   return vi.fn<FetchLike>((url, init) => handler(url, init));
 }
@@ -227,6 +230,29 @@ describe("rankAssetResults", () => {
     expect(ranked[1]).toMatchObject({ pinned: false, copycat: true });
   });
 
+  it("already-trusted ranks after pins but keeps its copycat warning", () => {
+    const ranked = rankAssetResults(
+      [
+        candidate("USDC", COPYCAT, 10_000_000, "copycat.example"),
+        candidate("USDC", OTHER, 5, null), // already trusted (existing trustline)
+        candidate("USDC", PINNED, 1, null), // real user pin
+      ],
+      codeQuery,
+      [PINNED],
+      [OTHER]
+    );
+    expect(ranked.map((r) => r.issuer)).toEqual([PINNED, OTHER, COPYCAT]);
+    expect(ranked[0]).toMatchObject({ pinned: true, copycat: false });
+    // The whole point: an existing trustline is not a pin and must not
+    // suppress the warning or be labelled as pinned.
+    expect(ranked[1]).toMatchObject({
+      pinned: false,
+      alreadyTrusted: true,
+      copycat: true,
+    });
+    expect(ranked[2]).toMatchObject({ alreadyTrusted: false, copycat: true });
+  });
+
   it("flags every same-code result as copycat when none is pinned", () => {
     const ranked = rankAssetResults(
       [candidate("USDC", PINNED, 100), candidate("USDC", COPYCAT, 50)],
@@ -344,19 +370,16 @@ describe("rankAssetResults", () => {
 
 describe("searchAssets (mocked Horizon)", () => {
   it("searches by exact code and ranks pinned first with copycat warnings", async () => {
-    const fetchFn = mockFetch(async (url) => {
-      const params = new URL(url).searchParams;
-      if (params.get("asset_issuer") === PINNED) {
-        return page([record("USDC", PINNED, { num_accounts: 12 })]);
-      }
-      return page([
+    const fetchFn = mockFetch(async () =>
+      page([
         record("USDC", COPYCAT, {
           num_accounts: 10_000_000,
           home_domain: "copycat.example",
         }),
         record("USDC", OTHER, { num_accounts: 40 }),
-      ]);
-    });
+        record("USDC", PINNED, { num_accounts: 12 }),
+      ])
+    );
     const outcome = await search("USDC", { fetchFn, pinnedIssuers: [PINNED] });
     expect(outcome.source).toBe("horizon");
     expect(outcome.results.map((r) => r.issuer)).toEqual([PINNED, COPYCAT, OTHER]);
@@ -370,7 +393,13 @@ describe("searchAssets (mocked Horizon)", () => {
       copycat: true,
       homeDomain: "copycat.example",
     });
-    // Queries only ever go to the documented Horizon source.
+    // Exhaustive + pinned already found: no supplemental lookup.
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(outcome.priorityLookupFailures).toBe(0);
+    expect(outcome.priorityLookupsSkipped).toBe(0);
+    // Queries only ever go to the documented Horizon source, and a
+    // redirect off it is an error, never followed.
+    expect(fetchFn.mock.calls[0][1]).toMatchObject({ redirect: "error" });
     expect(urls(fetchFn).every((u) => u.startsWith(`${HORIZON}/assets?`))).toBe(true);
     expect(new URL(urls(fetchFn)[0]).searchParams.get("asset_code")).toBe("USDC");
   });
@@ -484,14 +513,14 @@ describe("searchAssets (mocked Horizon)", () => {
   });
 
   it("flags confusable codes from the source and groups them as copycats", async () => {
-    const fetchFn = mockFetch(async (url) => {
-      if (new URL(url).searchParams.get("asset_issuer") === PINNED) {
-        return page([record("USDC", PINNED, { num_accounts: 12 })]);
-      }
+    const fetchFn = mockFetch(async () =>
       // USD + Cyrillic С: cannot exist on Stellar, so a source returning
       // it is hostile or broken — surface it flagged, never normalised.
-      return page([record("USDС", COPYCAT, { num_accounts: 999_999 })]);
-    });
+      page([
+        record("USDС", COPYCAT, { num_accounts: 999_999 }),
+        record("USDC", PINNED, { num_accounts: 12 }),
+      ])
+    );
     const outcome = await search("USDC", { fetchFn, pinnedIssuers: [PINNED] });
     expect(outcome.results[0].issuer).toBe(PINNED);
     expect(outcome.results[1]).toMatchObject({
@@ -511,6 +540,8 @@ describe("searchAssets (mocked Horizon)", () => {
         record("ABCDEFGHIJKLM", PINNED),
         record("USDC", PINNED, {
           num_accounts: "1234",
+          // Bidi override: rejected outright, never stripped into the
+          // clean-looking "example.com" the issuer did not declare.
           home_domain: "EXAMPLE\u202e.com",
         }),
         record("USDC", OTHER, {
@@ -524,7 +555,7 @@ describe("searchAssets (mocked Horizon)", () => {
     expect(outcome.results[0]).toMatchObject({
       issuer: PINNED,
       trustlineCount: 1234,
-      homeDomain: "example.com",
+      homeDomain: null,
     });
     expect(outcome.results[1]).toMatchObject({
       issuer: OTHER,
@@ -559,6 +590,120 @@ describe("searchAssets (mocked Horizon)", () => {
     const fetchFn = fetchSequence([page([])]);
     await search("USDC", { fetchFn, pageSize: 999 });
     expect(new URL(urls(fetchFn)[0]).searchParams.get("limit")).toBe("200");
+  });
+});
+
+describe("searchAssets priority-lookup gating and home domains", () => {
+  it("does no supplemental lookup when exhaustive and the pin is absent", async () => {
+    const fetchFn = fetchSequence([page([record("USDC", COPYCAT)])]);
+    const outcome = await search("USDC", { fetchFn, pinnedIssuers: [PINNED] });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(outcome.results.map((r) => r.issuer)).toEqual([COPYCAT]);
+    expect(outcome.truncated).toBe(false);
+    expect(outcome.priorityLookupFailures).toBe(0);
+    expect(outcome.priorityLookupsSkipped).toBe(0);
+  });
+
+  it("does no supplemental lookup for a pin already in a truncated set", async () => {
+    const fetchFn = fetchSequence([
+      page([record("USDC", COPYCAT), record("USDC", PINNED)]),
+    ]);
+    const outcome = await search("USDC", {
+      fetchFn,
+      pinnedIssuers: [PINNED],
+      maxResults: 1,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(outcome.results[0].issuer).toBe(PINNED);
+    expect(outcome.truncated).toBe(true);
+  });
+
+  it("looks up a missing already-trusted issuer only when truncated, warning kept", async () => {
+    const fetchFn = mockFetch(async (url) => {
+      const params = new URL(url).searchParams;
+      if (params.get("asset_issuer") === OTHER) {
+        return page([record("USDC", OTHER, { num_accounts: 3 })]);
+      }
+      return page(
+        [record("USDC", COPYCAT, { num_accounts: 999_999 })],
+        `${HORIZON}/assets?asset_code=USDC&limit=200&cursor=x`
+      );
+    });
+    const outcome = await search("USDC", {
+      fetchFn,
+      trustedIssuers: [OTHER],
+      pageSize: 1,
+      maxPages: 1,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(outcome.results[0]).toMatchObject({
+      issuer: OTHER,
+      pinned: false,
+      alreadyTrusted: true,
+      copycat: true,
+    });
+  });
+
+  it("surfaces a failed priority lookup instead of swallowing it", async () => {
+    const fetchFn = mockFetch(async (url) => {
+      if (new URL(url).searchParams.get("asset_issuer") === PINNED) {
+        throw new TypeError("fetch failed");
+      }
+      return page(
+        [record("USDC", COPYCAT), record("USDC", OTHER)],
+        `${HORIZON}/assets?asset_code=USDC&limit=200&cursor=x`
+      );
+    });
+    const outcome = await search("USDC", {
+      fetchFn,
+      pinnedIssuers: [PINNED],
+      maxResults: 1,
+    });
+    expect(outcome.source).toBe("horizon"); // main results still shown
+    expect(outcome.priorityLookupFailures).toBe(1);
+    expect(outcome.priorityLookupsSkipped).toBe(0);
+    expect(outcome.notice).toMatch(/Could not check 1 pinned\/already-trusted issuer/);
+    expect(outcome.notice).toMatch(/may be missing/);
+  });
+
+  it("surfaces priority lookups skipped at the cap instead of capping silently", async () => {
+    const pins = Array.from({ length: 10 }, (_, i) => issuer(40 + i));
+    const fetchFn = mockFetch(async (url) => {
+      if (new URL(url).searchParams.get("asset_issuer")) return page([]);
+      return page([record("USDC", COPYCAT), record("USDC", OTHER)]);
+    });
+    const outcome = await search("USDC", {
+      fetchFn,
+      pinnedIssuers: pins,
+      maxResults: 1,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1 + 8); // main + capped lookups
+    expect(outcome.priorityLookupsSkipped).toBe(2);
+    expect(outcome.priorityLookupFailures).toBe(0);
+    expect(outcome.notice).toMatch(/2 pinned\/already-trusted issuers were not checked/);
+  });
+
+  it("rejects home domains containing stripped characters; clean ones pass", async () => {
+    const spoiled = [
+      "exam\u202eple.com", // bidi override
+      "exam\u200bple.com", // zero-width space
+      "exam ple.com", // embedded space
+      " example.com", // leading space (would have been trimmed)
+      "example.com\u0000", // NUL
+      "exam\ufeffple.com", // BOM / zero-width no-break space
+    ];
+    for (const home_domain of spoiled) {
+      const fetchFn = fetchSequence([page([record("USDC", PINNED, { home_domain })])]);
+      const outcome = await search("USDC", { fetchFn });
+      expect(outcome.results[0].homeDomain).toBeNull();
+    }
+    const clean = await search("USDC", {
+      fetchFn: fetchSequence([
+        page([record("USDC", PINNED, { home_domain: "Example.COM" })]),
+      ]),
+    });
+    // Case canonicalisation only; the declared name is unchanged.
+    expect(clean.results[0].homeDomain).toBe("example.com");
   });
 });
 

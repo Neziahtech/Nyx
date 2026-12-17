@@ -17,16 +17,20 @@ import {
 import {
   ANCHOR_ALLOWLIST,
   AnchorError,
+  PENDING_RECORD_MAX_AGE_MS,
+  PENDING_STORAGE_KEY,
   Sep24Client,
   assertAllowedInteractiveUrl,
   assertAmountWithinInfo,
   dismissPendingRecord,
+  findResumablePending,
   launchInteractiveUrl,
   loadPendingRecords,
   markPendingReturned,
   parseAnchorCallback,
   parseReturnParams,
   savePendingRecord,
+  shouldAcceptAnchorCallback,
   updatePendingStatus,
   type AnchorConfig,
   type AnchorStorage,
@@ -142,6 +146,8 @@ describe("SEP-10 authentication", () => {
     const challenge = buildChallenge();
     const sign = vi.fn(signAsClient);
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      // Both SEP-10 fetches refuse redirects away from the allowlisted endpoint.
+      expect(init?.redirect).toBe("error");
       if (!init?.method || init.method === "GET") {
         expect(url).toContain(`account=${ACCOUNT}`);
         expect(url).toContain("home_domain=anchor.example");
@@ -238,8 +244,9 @@ describe("SEP-10 authentication", () => {
 
 describe("SEP-24 info and interactive start", () => {
   it("parses /info limits as exact decimal strings", async () => {
-    const fetchFn = vi.fn(async (url: string) => {
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toBe("https://transfer.anchor.example/sep24/info");
+      expect(init?.redirect).toBe("error");
       return jsonResponse({
         deposit: {
           USDC: { enabled: true, min_amount: 1, max_amount: "1000.5", fee_fixed: 0 },
@@ -276,6 +283,7 @@ describe("SEP-24 info and interactive start", () => {
         "https://transfer.anchor.example/sep24/transactions/deposit/interactive"
       );
       expect(init?.method).toBe("POST");
+      expect(init?.redirect).toBe("error");
       expect((init?.headers as Record<string, string>).Authorization).toBe(
         "Bearer aaa.bbb.ccc"
       );
@@ -309,8 +317,13 @@ describe("SEP-24 info and interactive start", () => {
       amount: "25.5",
       memo: "hello",
     });
-    expect(session).toMatchObject({ id: "tx-123", resumed: false });
-    const pending = loadPendingRecords([config], storage);
+    expect(session).toMatchObject({
+      id: "tx-123",
+      resumed: false,
+      amount: "25.5",
+      memo: "hello",
+    });
+    const pending = loadPendingRecords([config], storage, NOW_MS);
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({
       id: "tx-123",
@@ -319,6 +332,8 @@ describe("SEP-24 info and interactive start", () => {
       assetIssuer: issuerKey.publicKey(),
       direction: "deposit",
       account: ACCOUNT,
+      amount: "25.5",
+      memo: "hello",
       state: "pending",
     });
   });
@@ -440,8 +455,129 @@ describe("SEP-24 info and interactive start", () => {
     // Abandoned pending session: starting again resumes, never duplicates.
     const resumed = await client.start(req);
     expect(resumed).toMatchObject({ id: "tx-once", resumed: true });
+    expect(resumed.amount).toBeUndefined();
+    expect(resumed.memo).toBeUndefined();
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(loadPendingRecords([config], storage)).toHaveLength(1);
+    const pending = loadPendingRecords([config], storage, NOW_MS);
+    expect(pending).toHaveLength(1);
+    // "Not specified" is persisted explicitly, distinct from legacy unknown.
+    expect(pending[0]).toMatchObject({ amount: null, memo: null });
+  });
+
+  it("silently resumes only when amount and memo match exactly", async () => {
+    const storage = memoryStorage();
+    savePendingRecord(
+      {
+        id: "tx-old",
+        anchorId: config.id,
+        anchorName: config.name,
+        assetCode: "USDC",
+        assetIssuer: issuerKey.publicKey(),
+        direction: "deposit",
+        account: ACCOUNT,
+        amount: "25.5",
+        memo: "hello",
+        createdAt: new Date(NOW_MS).toISOString(),
+        state: "pending",
+        interactiveUrl: "https://transfer.anchor.example/sep24/interactive?s=old",
+      },
+      [config],
+      storage,
+      NOW_MS
+    );
+    let seq = 0;
+    const fetchFn = vi.fn(async () => {
+      seq += 1;
+      return jsonResponse({
+        type: "interactive_customer_info_needed",
+        id: `tx-new-${seq}`,
+        url: `https://transfer.anchor.example/sep24/interactive?s=new-${seq}`,
+      });
+    });
+    const client = new Sep24Client(config, {
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getToken: async () => "aaa.bbb.ccc",
+      storage,
+      now: () => NOW_MS,
+    });
+    const base = { direction: "deposit" as const, assetCode: "USDC", account: ACCOUNT };
+
+    // Same amount as an exact decimal (25.50 === 25.5) and same memo: resume,
+    // carrying the stored figures for the interstitial. No new session.
+    const resumed = await client.start({ ...base, amount: "25.50", memo: "hello" });
+    expect(resumed).toMatchObject({
+      id: "tx-old",
+      resumed: true,
+      amount: "25.5",
+      memo: "hello",
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    // Any difference — amount, memo (even trailing space), or omitting one
+    // the stored session has — starts a new session instead of silently
+    // relaunching the old one under different figures.
+    await expect(
+      client.start({ ...base, amount: "30", memo: "hello" })
+    ).resolves.toMatchObject({ id: "tx-new-1", resumed: false, amount: "30" });
+    await expect(
+      client.start({ ...base, amount: "25.5", memo: "hello " })
+    ).resolves.toMatchObject({ id: "tx-new-2", resumed: false, memo: "hello " });
+    await expect(client.start({ ...base, memo: "hello" })).resolves.toMatchObject({
+      id: "tx-new-3",
+      resumed: false,
+    });
+    await expect(client.start({ ...base, amount: "25.5" })).resolves.toMatchObject({
+      id: "tx-new-4",
+      resumed: false,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
+
+  it("never silently resumes a legacy record with unknown amount/memo", () => {
+    const legacy: PendingAnchorRecord = {
+      id: "tx-legacy",
+      anchorId: config.id,
+      anchorName: config.name,
+      assetCode: "USDC",
+      direction: "deposit",
+      account: ACCOUNT,
+      // No amount/memo keys: written before they were persisted.
+      createdAt: new Date(NOW_MS).toISOString(),
+      state: "pending",
+      interactiveUrl: "https://transfer.anchor.example/sep24/interactive?s=legacy",
+    };
+    const base = { direction: "deposit" as const, assetCode: "USDC", account: ACCOUNT };
+    expect(findResumablePending([legacy], config, base)).toBeUndefined();
+    expect(
+      findResumablePending([legacy], config, { ...base, amount: "1", memo: "x" })
+    ).toBeUndefined();
+
+    // Explicitly-unspecified (null) matches only an unspecified request.
+    const unspecified = { ...legacy, id: "tx-none", amount: null, memo: null };
+    expect(findResumablePending([unspecified], config, base)?.id).toBe("tx-none");
+    expect(
+      findResumablePending([unspecified], config, { ...base, amount: "1" })
+    ).toBeUndefined();
+    expect(
+      findResumablePending([unspecified], config, { ...base, memo: "x" })
+    ).toBeUndefined();
+  });
+
+  it("checks transaction status without following redirects", async () => {
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toContain("/transaction?id=tx-123");
+      expect(init?.redirect).toBe("error");
+      return jsonResponse({ transaction: { id: "tx-123", status: "incomplete" } });
+    });
+    const client = new Sep24Client(config, {
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getToken: async () => "aaa.bbb.ccc",
+      storage: memoryStorage(),
+    });
+    await expect(client.transactionStatus("tx-123", ACCOUNT)).resolves.toMatchObject({
+      id: "tx-123",
+      status: "incomplete",
+    });
   });
 });
 
@@ -461,27 +597,114 @@ describe("pending persistence", () => {
 
   it("dedupes by id, survives reload, marks returned, and dismisses", () => {
     const storage = memoryStorage();
-    savePendingRecord(record, [config], storage);
-    savePendingRecord({ ...record, status: "incomplete" }, [config], storage);
-    expect(loadPendingRecords([config], storage)).toHaveLength(1);
+    savePendingRecord(record, [config], storage, NOW_MS);
+    savePendingRecord({ ...record, status: "incomplete" }, [config], storage, NOW_MS);
+    expect(loadPendingRecords([config], storage, NOW_MS)).toHaveLength(1);
 
-    const returned = markPendingReturned("tx-1", "completed", [config], storage);
+    // Return deletes the stored interactive URL in the same write.
+    const returned = markPendingReturned("tx-1", "completed", [config], storage, NOW_MS);
     expect(returned[0]).toMatchObject({ state: "returned", status: "completed" });
+    expect(returned[0].interactiveUrl).toBeUndefined();
+    expect(storage.map.get(PENDING_STORAGE_KEY)).not.toContain("interactive?s=1");
 
-    savePendingRecord(record, [config], storage);
-    const inProgress = updatePendingStatus("tx-1", "incomplete", [config], storage);
+    savePendingRecord(record, [config], storage, NOW_MS);
+    const inProgress = updatePendingStatus(
+      "tx-1",
+      "incomplete",
+      [config],
+      storage,
+      NOW_MS
+    );
     expect(inProgress[0]).toMatchObject({ state: "pending", status: "incomplete" });
-    const terminal = updatePendingStatus("tx-1", "completed", [config], storage);
+    // Still pending: the URL stays so the session can be resumed.
+    expect(inProgress[0].interactiveUrl).toContain("interactive?s=1");
+    const terminal = updatePendingStatus("tx-1", "completed", [config], storage, NOW_MS);
     expect(terminal[0]).toMatchObject({ state: "returned", status: "completed" });
+    // Terminal status deletes the stored interactive URL too.
+    expect(terminal[0].interactiveUrl).toBeUndefined();
+    expect(storage.map.get(PENDING_STORAGE_KEY)).not.toContain("interactive?s=1");
 
-    expect(dismissPendingRecord("tx-1", [config], storage)).toEqual([]);
-    expect(loadPendingRecords([config], storage)).toEqual([]);
+    expect(dismissPendingRecord("tx-1", [config], storage, NOW_MS)).toEqual([]);
+    expect(loadPendingRecords([config], storage, NOW_MS)).toEqual([]);
+  });
+
+  it("scrubs interactive URLs from returned/terminal records on load, persistently", () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      PENDING_STORAGE_KEY,
+      JSON.stringify([
+        {
+          ...record,
+          id: "tx-returned",
+          state: "returned",
+          status: "completed",
+          interactiveUrl: "https://transfer.anchor.example/sep24/interactive?s=secret1",
+        },
+        {
+          ...record,
+          id: "tx-terminal",
+          state: "pending",
+          status: "error",
+          interactiveUrl: "https://transfer.anchor.example/sep24/interactive?s=secret2",
+        },
+        {
+          ...record,
+          id: "tx-live",
+          state: "pending",
+          status: "incomplete",
+          interactiveUrl: "https://transfer.anchor.example/sep24/interactive?s=keepme",
+        },
+      ])
+    );
+    const loaded = loadPendingRecords([config], storage, NOW_MS);
+    expect(loaded.find((r) => r.id === "tx-returned")?.interactiveUrl).toBeUndefined();
+    const terminal = loaded.find((r) => r.id === "tx-terminal");
+    expect(terminal).toMatchObject({ state: "returned", status: "error" });
+    expect(terminal?.interactiveUrl).toBeUndefined();
+    expect(loaded.find((r) => r.id === "tx-live")?.interactiveUrl).toContain("keepme");
+    // The scrub is written back, not just applied in memory.
+    const raw = storage.map.get(PENDING_STORAGE_KEY) ?? "";
+    expect(raw).not.toContain("secret1");
+    expect(raw).not.toContain("secret2");
+    expect(raw).toContain("keepme");
+  });
+
+  it("expires records at the max age and prunes them from storage", () => {
+    const storage = memoryStorage();
+    const at = (ms: number) => new Date(ms).toISOString();
+    storage.setItem(
+      PENDING_STORAGE_KEY,
+      JSON.stringify([
+        {
+          ...record,
+          id: "tx-expired",
+          createdAt: at(NOW_MS - PENDING_RECORD_MAX_AGE_MS),
+        },
+        {
+          ...record,
+          id: "tx-returned-old",
+          state: "returned",
+          createdAt: at(NOW_MS - PENDING_RECORD_MAX_AGE_MS - 1000),
+        },
+        {
+          ...record,
+          id: "tx-fresh",
+          createdAt: at(NOW_MS - PENDING_RECORD_MAX_AGE_MS + 1000),
+        },
+      ])
+    );
+    const loaded = loadPendingRecords([config], storage, NOW_MS);
+    expect(loaded.map((r) => r.id)).toEqual(["tx-fresh"]);
+    const raw = storage.map.get(PENDING_STORAGE_KEY) ?? "";
+    expect(raw).not.toContain("tx-expired");
+    expect(raw).not.toContain("tx-returned-old");
+    expect(raw).toContain("tx-fresh");
   });
 
   it("drops malformed entries and strips URLs whose origin no longer matches", () => {
     const storage = memoryStorage();
     storage.setItem(
-      "nyx:anchors:sep24:pending:v1",
+      PENDING_STORAGE_KEY,
       JSON.stringify([
         { nope: true },
         { ...record, id: "tx-2", interactiveUrl: "https://evil.example/x" },
@@ -489,7 +712,7 @@ describe("pending persistence", () => {
         record,
       ])
     );
-    const loaded = loadPendingRecords([config], storage);
+    const loaded = loadPendingRecords([config], storage, NOW_MS);
     expect(loaded.map((r) => r.id).sort()).toEqual(["tx-1", "tx-2"]);
     expect(loaded.find((r) => r.id === "tx-2")?.interactiveUrl).toBeUndefined();
     expect(loaded.find((r) => r.id === "tx-1")?.interactiveUrl).toContain(
@@ -548,6 +771,60 @@ describe("callback handling", () => {
         popup
       )
     ).toBeNull();
+  });
+
+  it("ignores callbacks whose tx id matches no active/pending session", () => {
+    const pendingRecord: PendingAnchorRecord = {
+      id: "tx-pending",
+      anchorId: config.id,
+      anchorName: config.name,
+      assetCode: "USDC",
+      direction: "deposit",
+      account: ACCOUNT,
+      amount: null,
+      memo: null,
+      createdAt: new Date(NOW_MS).toISOString(),
+      state: "pending",
+      interactiveUrl: "https://transfer.anchor.example/sep24/interactive?s=p",
+    };
+    const records: PendingAnchorRecord[] = [
+      pendingRecord,
+      {
+        ...pendingRecord,
+        id: "tx-returned",
+        state: "returned",
+        interactiveUrl: undefined,
+      },
+      { ...pendingRecord, id: "tx-other-anchor", anchorId: "other-anchor" },
+    ];
+    const cb = (id: string) => ({ id, status: "completed" });
+
+    // Active session and still-pending record for this anchor: accept.
+    expect(shouldAcceptAnchorCallback(cb("tx-active"), "tx-active", [], config.id)).toBe(
+      true
+    );
+    expect(shouldAcceptAnchorCallback(cb("tx-pending"), null, records, config.id)).toBe(
+      true
+    );
+    expect(
+      shouldAcceptAnchorCallback(cb("tx-pending"), "tx-active", records, config.id)
+    ).toBe(true);
+
+    // No active session and no matching pending record: ignore, even though
+    // origin/window checks already passed. Already-returned and
+    // other-anchor ids are likewise not this anchor's live session.
+    expect(shouldAcceptAnchorCallback(cb("tx-unknown"), null, records, config.id)).toBe(
+      false
+    );
+    expect(shouldAcceptAnchorCallback(cb("tx-unknown"), undefined, [], config.id)).toBe(
+      false
+    );
+    expect(shouldAcceptAnchorCallback(cb("tx-returned"), null, records, config.id)).toBe(
+      false
+    );
+    expect(
+      shouldAcceptAnchorCallback(cb("tx-other-anchor"), null, records, config.id)
+    ).toBe(false);
   });
 
   it("parses same-tab return params", () => {

@@ -16,12 +16,34 @@ import { createWalletViaUi } from "./helpers/wallet";
  * Horizon fixture; the account fixture is static, so after a mocked
  * add/remove the list re-renders from the same fixture data — the result
  * banner and submission count are the assertions, not list mutation.
+ *
+ * Locators are scoped to their card <section> and use exact names: the
+ * page also carries the asset-search card (whose label starts with
+ * "Asset code…") and the limits dashboard (which repeats asset codes,
+ * issuers, and balances), so unscoped substring locators are ambiguous
+ * under Playwright strict mode.
  */
 
+function cardSection(page, heading) {
+  return page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
+}
+
+function existingTrustlines(page) {
+  return cardSection(page, "Existing trustlines");
+}
+
+function addTrustlineCard(page) {
+  return cardSection(page, "Add a trustline");
+}
+
 async function openTrustlines(page) {
-  await page.getByRole("link", { name: "Trustlines" }).click();
+  await page.getByRole("link", { name: "Trustlines", exact: true }).click();
   await expect(page).toHaveURL(/\/trustlines$/);
-  await expect(page.getByRole("heading", { name: "Existing trustlines" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Existing trustlines", exact: true })
+  ).toBeVisible();
 }
 
 test("existing trustline lists code, full issuer, and balance", async ({
@@ -32,13 +54,16 @@ test("existing trustline lists code, full issuer, and balance", async ({
   await createWalletViaUi(page);
   await openTrustlines(page);
 
-  await expect(page.getByText("TEST", { exact: true })).toBeVisible();
-  await expect(page.getByText(TEST_ISSUER)).toBeVisible();
-  await expect(page.getByText("25.5000000")).toBeVisible();
+  const existing = existingTrustlines(page);
+  await expect(existing.getByText("TEST", { exact: true })).toBeVisible();
+  await expect(existing.getByText(TEST_ISSUER, { exact: true })).toBeVisible();
+  await expect(existing.getByText("25.5000000", { exact: true })).toBeVisible();
   // Non-zero balance cannot be removed.
-  await expect(page.getByText("balance > 0")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(0);
-  await expect(page.getByText(/Each trustline reserves 0\.5 XLM/)).toBeVisible();
+  await expect(existing.getByText("balance > 0", { exact: true })).toBeVisible();
+  await expect(existing.getByRole("button", { name: "Remove", exact: true })).toHaveCount(
+    0
+  );
+  await expect(existing.getByText(/Each trustline reserves 0\.5 XLM/)).toBeVisible();
 });
 
 test("no trustlines shows the empty state", async ({ page, baseURL }) => {
@@ -48,7 +73,11 @@ test("no trustlines shows the empty state", async ({ page, baseURL }) => {
   await createWalletViaUi(page);
   await openTrustlines(page);
 
-  await expect(page.getByText("This account trusts no custom assets yet.")).toBeVisible();
+  await expect(
+    existingTrustlines(page).getByText("This account trusts no custom assets yet.", {
+      exact: true,
+    })
+  ).toBeVisible();
 });
 
 test("add trustline validation, then mocked success", async ({ page, baseURL }) => {
@@ -58,28 +87,37 @@ test("add trustline validation, then mocked success", async ({ page, baseURL }) 
   });
   await createWalletViaUi(page);
   await openTrustlines(page);
-  await expect(page.getByRole("heading", { name: "Add a trustline" })).toBeVisible();
-
-  await page.getByLabel("Asset code").fill("BAD CODE!");
-  await page.getByLabel("Issuer address").fill("G123");
-  await page.getByRole("button", { name: "Add trustline" }).click();
   await expect(
-    page.getByText("Asset code must be 1-12 alphanumeric characters.")
+    page.getByRole("heading", { name: "Add a trustline", exact: true })
+  ).toBeVisible();
+
+  const add = addTrustlineCard(page);
+  // Exact labels: the search card's "Asset code, CODE:ISSUER, or issuer
+  // address" label would also match a substring "Asset code" lookup.
+  await add.getByLabel("Asset code", { exact: true }).fill("BAD CODE!");
+  await add.getByLabel("Issuer address", { exact: true }).fill("G123");
+  await add.getByRole("button", { name: "Add trustline", exact: true }).click();
+  await expect(
+    add.getByText("Asset code must be 1-12 alphanumeric characters.", { exact: true })
   ).toBeVisible();
   await expect(
-    page.getByText("Issuer must be a valid Stellar account address (G…).")
+    add.getByText("Issuer must be a valid Stellar account address (G…).", {
+      exact: true,
+    })
   ).toBeVisible();
   expect(horizon.submissions()).toBe(0);
 
-  await page.getByLabel("Asset code").fill("NEW");
-  await page.getByLabel("Issuer address").fill(COUNTERPARTY);
-  await page.getByRole("button", { name: "Add trustline" }).click();
+  await add.getByLabel("Asset code", { exact: true }).fill("NEW");
+  await add.getByLabel("Issuer address", { exact: true }).fill(COUNTERPARTY);
+  await add.getByRole("button", { name: "Add trustline", exact: true }).click();
 
   await expect(
-    page.getByText(`Trustline added. Tx: ${SUBMITTED_TX_HASH.slice(0, 16)}…`)
+    add.getByText(`Trustline added. Tx: ${SUBMITTED_TX_HASH.slice(0, 16)}…`, {
+      exact: true,
+    })
   ).toBeVisible();
-  await expect(page.getByLabel("Asset code")).toHaveValue("");
-  await expect(page.getByLabel("Issuer address")).toHaveValue("");
+  await expect(add.getByLabel("Asset code", { exact: true })).toHaveValue("");
+  await expect(add.getByLabel("Issuer address", { exact: true })).toHaveValue("");
   expect(horizon.submissions()).toBe(1);
   expect(horizon.unexpectedHorizon).toEqual([]);
 });
@@ -95,14 +133,19 @@ test("zero-balance trustline can be removed after confirmation", async ({
   await createWalletViaUi(page);
   await openTrustlines(page);
 
-  await expect(page.getByText("0.0000000")).toBeVisible();
-  await page.getByRole("button", { name: "Remove" }).click();
-  await expect(page.getByText("Remove for good?")).toBeVisible();
+  const existing = existingTrustlines(page);
+  await expect(existing.getByText("0.0000000", { exact: true })).toBeVisible();
+  await existing.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(existing.getByText("Remove for good?", { exact: true })).toBeVisible();
   expect(horizon.submissions()).toBe(0);
 
-  await page.getByRole("button", { name: "Confirm" }).click();
+  await existing.getByRole("button", { name: "Confirm", exact: true }).click();
+  // The result banner renders in the add-trustline card.
   await expect(
-    page.getByText(`Trustline removed. Tx: ${SUBMITTED_TX_HASH.slice(0, 16)}…`)
+    addTrustlineCard(page).getByText(
+      `Trustline removed. Tx: ${SUBMITTED_TX_HASH.slice(0, 16)}…`,
+      { exact: true }
+    )
   ).toBeVisible();
   expect(horizon.submissions()).toBe(1);
 });

@@ -26,14 +26,25 @@ import {
  * only arms a confirmation step — `onSelect` fires after the user checks
  * a box naming the exact full issuer and presses the confirm button, so
  * a lookalike can never slip into the trustline flow on a single click.
- * "Pinned" means pinned by the user (passed in via `pinnedIssuers`); no
- * issuer is ever labelled official or verified here.
+ * "Pinned" means pinned by the user (passed in via `pinnedIssuers`) and
+ * is the only thing that suppresses a copycat warning. Issuers the
+ * account already trusts (`trustedIssuers`, e.g. existing trustlines)
+ * are labelled "Already trusted" and keep their copycat warning — an
+ * existing trustline may itself have been a mistake. Home domains are
+ * self-declared by the issuer and unverified, and are labelled as such.
+ * No issuer is ever labelled official or verified here.
  */
 export interface AssetSearchProps {
   /** Called with the confirmed code+issuer, ready for the trustline flow. */
   onSelect: (code: string, issuer: string) => void;
   /** Issuers the user has pinned; they rank first and skip copycat flags. */
   pinnedIssuers?: readonly string[];
+  /**
+   * Issuers the account already has trustlines to. Labelled "Already
+   * trusted", ranked after pins, copycat warning kept. Do not pass
+   * existing trustlines as `pinnedIssuers`.
+   */
+  trustedIssuers?: readonly string[];
   /** Curated entries merged into results and used alone on outage. */
   curatedAssets?: readonly CuratedAsset[];
   /** Horizon base URL override; defaults to the configured network. */
@@ -66,6 +77,7 @@ function sameQuery(
 export function AssetSearch({
   onSelect,
   pinnedIssuers,
+  trustedIssuers,
   curatedAssets,
   horizonUrl,
   fetchFn,
@@ -83,6 +95,7 @@ export function AssetSearch({
   // re-render cannot restart (and abort) an in-flight search.
   const optionsRef = useRef({
     pinnedIssuers,
+    trustedIssuers,
     curatedAssets,
     horizonUrl,
     fetchFn,
@@ -91,6 +104,7 @@ export function AssetSearch({
   useEffect(() => {
     optionsRef.current = {
       pinnedIssuers,
+      trustedIssuers,
       curatedAssets,
       horizonUrl,
       fetchFn,
@@ -111,6 +125,8 @@ export function AssetSearch({
           notice: query.message,
           truncated: false,
           totalFound: 0,
+          priorityLookupFailures: 0,
+          priorityLookupsSkipped: 0,
         }
       : null;
   const currentOutcome =
@@ -228,6 +244,9 @@ export function AssetSearch({
                       {formatAssetCodeForDisplay(result.code)}
                     </span>
                     {result.pinned && <Badge tone="success">Pinned by you</Badge>}
+                    {result.alreadyTrusted && (
+                      <Badge tone="neutral">Already trusted</Badge>
+                    )}
                     {result.copycat && <Badge tone="danger">Copycat warning</Badge>}
                     {result.confusableCode && (
                       <Badge tone="danger">Lookalike characters</Badge>
@@ -241,8 +260,8 @@ export function AssetSearch({
                   </span>
                   <span className="mt-1 block text-xs text-dim">
                     {result.homeDomain
-                      ? `Home domain: ${result.homeDomain}`
-                      : "Home domain unknown"}
+                      ? `Self-declared home domain (unverified): ${result.homeDomain}`
+                      : "Home domain unknown (none self-declared)"}
                     {" · "}
                     {result.trustlineCount !== null
                       ? `${result.trustlineCount.toLocaleString("en-US")} trustlines`

@@ -174,7 +174,11 @@ export function TrustlineManager() {
           setIssuer(selectedIssuer);
           setFieldErrors({});
         }}
-        pinnedIssuers={issued.map((b) => b.assetIssuer).filter(Boolean) as string[]}
+        // Existing trustlines are "already trusted", NOT user pins:
+        // passing them as pinned would label them "Pinned by you" and
+        // suppress the copycat warning for exactly the issuers the user
+        // most needs to re-check.
+        trustedIssuers={issued.map((b) => b.assetIssuer).filter(Boolean) as string[]}
       />
 
       <Card>

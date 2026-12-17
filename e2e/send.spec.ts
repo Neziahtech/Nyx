@@ -38,7 +38,9 @@ test("send validation errors block review", async ({ page, baseURL }) => {
 
   await expect(
     page.getByText(
-      "Enter a valid Stellar account address (starts with G, 56 characters)."
+      // Exact current SendForm string (components/SendForm.tsx), including
+      // the federated-address alternative.
+      "Enter a valid Stellar account address (starts with G, 56 characters), or a federated name*domain address."
     )
   ).toBeVisible();
   await expect(

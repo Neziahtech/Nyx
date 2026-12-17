@@ -216,7 +216,9 @@ async function anchorFetch(
   const fetchFn = deps.fetchFn ?? fetch;
   let response: Response;
   try {
-    response = await fetchFn(url, { ...init, signal: deps.signal });
+    // redirect: "error" — an allowlisted anchor endpoint must never bounce
+    // Nyx (and its Authorization header) to a different origin.
+    response = await fetchFn(url, { ...init, redirect: "error", signal: deps.signal });
   } catch {
     throw new AnchorError("network", unreachable);
   }
@@ -304,6 +306,14 @@ export interface InteractiveSession {
   url: string;
   direction: AnchorDirection;
   assetCode: string;
+  /**
+   * Amount the session was started with, if any. Shown on the leaving-Nyx
+   * interstitial so a resumed session never silently carries a different
+   * amount than the one the user just entered.
+   */
+  amount?: string;
+  /** Memo the session was started with, if any. Also shown pre-launch. */
+  memo?: string;
   /** True when an existing pending session was resumed instead of created. */
   resumed: boolean;
 }
@@ -420,6 +430,8 @@ export async function startInteractiveSession(
     url: url.toString(),
     direction: req.direction,
     assetCode: req.assetCode,
+    amount: req.amount?.trim() ? req.amount.trim() : undefined,
+    memo: req.memo ? req.memo : undefined,
     resumed: false,
   };
 }
@@ -476,6 +488,26 @@ export async function getSep24Transaction(
 
 export const PENDING_STORAGE_KEY = "nyx:anchors:sep24:pending:v1";
 
+/**
+ * How long a pending/returned record (and, while still pending, its
+ * interactive URL) is kept on this device. Records at or past this age are
+ * deleted from storage on load rather than accumulating account, amount,
+ * memo, and session-URL data indefinitely. Seven days leaves room for slow
+ * anchor KYC/settlement while bounding that retention.
+ */
+export const PENDING_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** SEP-24 statuses after which a session will not progress further. */
+const TERMINAL_STATUSES = new Set([
+  "completed",
+  "error",
+  "refunded",
+  "expired",
+  "no_market",
+  "too_small",
+  "too_large",
+]);
+
 export interface PendingAnchorRecord {
   id: string;
   anchorId: string;
@@ -484,13 +516,29 @@ export interface PendingAnchorRecord {
   assetIssuer?: string;
   direction: AnchorDirection;
   account: string;
+  /**
+   * Amount the session was started with: a decimal string, or `null` when
+   * the user deliberately left it to choose at the anchor. `undefined` only
+   * on records written before amount/memo were persisted — unknown, so such
+   * a record must never be silently resumed for any request (see
+   * {@link findResumablePending}); explicit Resume from the list still works
+   * and the interstitial tells the user to confirm the amount at the anchor.
+   */
+  amount?: string | null;
+  /** Memo the session was started with; same null/undefined rules as amount. */
+  memo?: string | null;
   /** ISO timestamp of when the session was created in Nyx. */
   createdAt: string;
   /** "pending" until a verified callback/return marks it "returned". */
   state: "pending" | "returned";
   /** Anchor-reported status from the callback, as safe text. */
   status?: string;
-  /** Origin-verified interactive URL, kept so the session can be resumed. */
+  /**
+   * Origin-verified interactive URL, kept only while the session is still
+   * pending so it can be resumed. Deleted as soon as the session returns or
+   * reaches a terminal status — a session URL is a bearer-ish link and must
+   * not linger in localStorage after it has served its purpose.
+   */
   interactiveUrl?: string;
 }
 
@@ -509,6 +557,12 @@ function isPendingRecord(raw: unknown): raw is PendingAnchorRecord {
     (r.direction === "deposit" || r.direction === "withdraw") &&
     typeof r.account === "string" &&
     isValidAddress(r.account) &&
+    (r.amount === undefined ||
+      r.amount === null ||
+      (typeof r.amount === "string" && isValidAmount(r.amount))) &&
+    (r.memo === undefined ||
+      r.memo === null ||
+      (typeof r.memo === "string" && isValidMemo(r.memo))) &&
     typeof r.createdAt === "string" &&
     !Number.isNaN(Date.parse(r.createdAt)) &&
     (r.state === "pending" || r.state === "returned") &&
@@ -518,13 +572,19 @@ function isPendingRecord(raw: unknown): raw is PendingAnchorRecord {
 }
 
 /**
- * Load persisted pending records. Malformed entries are dropped, and a
- * stored interactive URL is only kept if it still passes the origin check
- * against the matching allowlisted anchor — storage is not trusted input.
+ * Load persisted pending records. Malformed entries are dropped, records at
+ * or past {@link PENDING_RECORD_MAX_AGE_MS} are expired, and a stored
+ * interactive URL is only kept for a still-pending record whose URL still
+ * passes the origin check against the matching allowlisted anchor —
+ * storage is not trusted input. Returned/terminal records never keep their
+ * URL (including ones written before that rule existed). Whenever load
+ * drops or scrubs anything, the cleaned list is written back so the
+ * deletion actually happens in storage, not just in memory.
  */
 export function loadPendingRecords(
   anchors: readonly AnchorConfig[] = ANCHOR_ALLOWLIST,
-  storage: AnchorStorage | null = defaultStorage()
+  storage: AnchorStorage | null = defaultStorage(),
+  nowMs: number = Date.now()
 ): PendingAnchorRecord[] {
   if (!storage) return [];
   let parsed: unknown;
@@ -537,14 +597,34 @@ export function loadPendingRecords(
   }
   if (!Array.isArray(parsed)) return [];
   const byId = new Map<string, PendingAnchorRecord>();
+  let changed = false;
   for (const entry of parsed) {
-    if (!isPendingRecord(entry) || byId.has(entry.id)) continue;
+    if (!isPendingRecord(entry) || byId.has(entry.id)) {
+      changed = true;
+      continue;
+    }
+    if (nowMs - Date.parse(entry.createdAt) >= PENDING_RECORD_MAX_AGE_MS) {
+      changed = true;
+      continue;
+    }
     const record: PendingAnchorRecord = {
       ...entry,
       anchorName: safeAnchorText(entry.anchorName, 80),
       status: entry.status ? safeAnchorText(entry.status, 64) : undefined,
+      // Normalise the "not specified" spellings new records are written
+      // with; a legacy record's missing fields stay undefined (unknown).
+      amount: typeof entry.amount === "string" ? entry.amount.trim() : entry.amount,
+      memo: entry.memo === "" ? null : entry.memo,
     };
-    if (record.interactiveUrl) {
+    if (record.amount !== entry.amount || record.memo !== entry.memo) {
+      changed = true;
+    }
+    if (record.state === "returned" || TERMINAL_STATUSES.has(record.status ?? "")) {
+      // Returned/terminal: the interactive URL must not remain stored.
+      if (record.state !== "returned" || record.interactiveUrl) changed = true;
+      record.state = "returned";
+      delete record.interactiveUrl;
+    } else if (record.interactiveUrl) {
       // Strip the URL only when its anchor is known and the origin no
       // longer matches. Unknown-anchor records keep theirs (so saving one
       // anchor's record never destroys another's); launching always
@@ -555,12 +635,16 @@ export function loadPendingRecords(
           assertAllowedInteractiveUrl(anchor, record.interactiveUrl);
         } catch {
           delete record.interactiveUrl;
+          changed = true;
         }
       }
     }
     byId.set(record.id, record);
   }
-  return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const records = [...byId.values()].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt)
+  );
+  return changed ? writePendingRecords(records, storage) : records;
 }
 
 function writePendingRecords(
@@ -582,92 +666,128 @@ function writePendingRecords(
 export function savePendingRecord(
   record: PendingAnchorRecord,
   anchors: readonly AnchorConfig[] = ANCHOR_ALLOWLIST,
-  storage: AnchorStorage | null = defaultStorage()
+  storage: AnchorStorage | null = defaultStorage(),
+  nowMs: number = Date.now()
 ): PendingAnchorRecord[] {
-  const existing = loadPendingRecords(anchors, storage).filter((r) => r.id !== record.id);
-  return writePendingRecords([record, ...existing], storage);
+  const existing = loadPendingRecords(anchors, storage, nowMs).filter(
+    (r) => r.id !== record.id
+  );
+  // A returned/terminal record is never (re-)saved with its interactive URL.
+  const toSave: PendingAnchorRecord = { ...record };
+  if (toSave.state === "returned" || TERMINAL_STATUSES.has(toSave.status ?? "")) {
+    toSave.state = "returned";
+    delete toSave.interactiveUrl;
+  }
+  return writePendingRecords([toSave, ...existing], storage);
 }
 
 /** Remove a record (user dismissed an abandoned session). */
 export function dismissPendingRecord(
   id: string,
   anchors: readonly AnchorConfig[] = ANCHOR_ALLOWLIST,
-  storage: AnchorStorage | null = defaultStorage()
+  storage: AnchorStorage | null = defaultStorage(),
+  nowMs: number = Date.now()
 ): PendingAnchorRecord[] {
   return writePendingRecords(
-    loadPendingRecords(anchors, storage).filter((r) => r.id !== id),
+    loadPendingRecords(anchors, storage, nowMs).filter((r) => r.id !== id),
     storage
   );
 }
 
-/** Mark a record returned (verified callback or matching return params). */
+/**
+ * Mark a record returned (verified callback or matching return params).
+ * The stored interactive URL is deleted in the same write: once the anchor
+ * has reported back, the session link has no further use and must not stay
+ * in localStorage.
+ */
 export function markPendingReturned(
   id: string,
   status?: string,
   anchors: readonly AnchorConfig[] = ANCHOR_ALLOWLIST,
-  storage: AnchorStorage | null = defaultStorage()
+  storage: AnchorStorage | null = defaultStorage(),
+  nowMs: number = Date.now()
 ): PendingAnchorRecord[] {
-  const records = loadPendingRecords(anchors, storage).map((r) =>
-    r.id === id
-      ? {
-          ...r,
-          state: "returned" as const,
-          status: status ? safeAnchorText(status, 64) : r.status,
-        }
-      : r
-  );
+  const records = loadPendingRecords(anchors, storage, nowMs).map((r) => {
+    if (r.id !== id) return r;
+    const returned: PendingAnchorRecord = {
+      ...r,
+      state: "returned",
+      status: status ? safeAnchorText(status, 64) : r.status,
+    };
+    delete returned.interactiveUrl;
+    return returned;
+  });
   return writePendingRecords(records, storage);
 }
 
-/** SEP-24 statuses after which a session will not progress further. */
-const TERMINAL_STATUSES = new Set([
-  "completed",
-  "error",
-  "refunded",
-  "expired",
-  "no_market",
-  "too_small",
-  "too_large",
-]);
-
 /**
  * Record an anchor-reported status (from a status check). Only terminal
- * statuses move the record to "returned"; an in-progress status keeps it
- * pending and resumable.
+ * statuses move the record to "returned" (deleting its stored interactive
+ * URL in the same write); an in-progress status keeps it pending and
+ * resumable, URL included.
  */
 export function updatePendingStatus(
   id: string,
   status: string,
   anchors: readonly AnchorConfig[] = ANCHOR_ALLOWLIST,
-  storage: AnchorStorage | null = defaultStorage()
+  storage: AnchorStorage | null = defaultStorage(),
+  nowMs: number = Date.now()
 ): PendingAnchorRecord[] {
   const clean = safeAnchorText(status, 64);
-  const records = loadPendingRecords(anchors, storage).map((r) =>
-    r.id === id
-      ? {
-          ...r,
-          status: clean,
-          state: TERMINAL_STATUSES.has(clean) ? ("returned" as const) : r.state,
-        }
-      : r
-  );
+  const terminal = TERMINAL_STATUSES.has(clean);
+  const records = loadPendingRecords(anchors, storage, nowMs).map((r) => {
+    if (r.id !== id) return r;
+    const updated: PendingAnchorRecord = {
+      ...r,
+      status: clean,
+      state: terminal ? "returned" : r.state,
+    };
+    if (terminal || updated.state === "returned") delete updated.interactiveUrl;
+    return updated;
+  });
   return writePendingRecords(records, storage);
 }
 
-/** An existing still-pending session for the same anchor/account/asset/direction. */
+/**
+ * An existing still-pending session that may be resumed *silently* (i.e.
+ * without the user explicitly picking it from the pending list): same
+ * anchor/account/asset/direction AND exactly the same amount and memo as
+ * the new request. Amounts compare as exact decimals ("25.50" is the same
+ * amount as "25.5", never via floats); memos compare byte-for-byte, so a
+ * trailing space is a different memo. "Not specified" (`null`) only matches
+ * "not specified", and a legacy record whose amount/memo are unknown
+ * (`undefined`) never matches — resuming it for a request that names a
+ * different amount/memo than the session was created with would send the
+ * user to the anchor under false pretences.
+ */
 export function findResumablePending(
   records: readonly PendingAnchorRecord[],
   config: AnchorConfig,
   req: InteractiveRequest
 ): PendingAnchorRecord | undefined {
-  return records.find(
-    (r) =>
-      r.state === "pending" &&
-      r.anchorId === config.id &&
-      r.account === req.account &&
-      r.assetCode === req.assetCode &&
-      r.direction === req.direction
-  );
+  const reqAmount = req.amount?.trim() ? req.amount.trim() : null;
+  const reqMemo = req.memo ? req.memo : null;
+  return records.find((r) => {
+    if (
+      r.state !== "pending" ||
+      !r.interactiveUrl ||
+      r.anchorId !== config.id ||
+      r.account !== req.account ||
+      r.assetCode !== req.assetCode ||
+      r.direction !== req.direction ||
+      r.amount === undefined ||
+      r.memo === undefined ||
+      r.memo !== reqMemo
+    ) {
+      return false;
+    }
+    if (r.amount === null || reqAmount === null) return r.amount === reqAmount;
+    return (
+      isValidAmount(r.amount) &&
+      isValidAmount(reqAmount) &&
+      compareAmounts(r.amount, reqAmount) === 0
+    );
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -719,6 +839,31 @@ export function parseAnchorCallback(
 }
 
 /**
+ * Whether a (already origin- and window-verified) callback belongs to a
+ * session Nyx actually knows about: the currently active session, or a
+ * still-pending record for the same anchor. A callback naming any other
+ * transaction id — unknown, already returned, or another anchor's — must be
+ * ignored entirely: it must not mark anything returned or be presented as
+ * the result of a session the user started. Origin/window checks alone do
+ * not establish that; the anchor window could be reporting on a session
+ * Nyx never created (or one already dismissed/expired).
+ */
+export function shouldAcceptAnchorCallback(
+  callback: AnchorCallback,
+  activeSessionId: string | null | undefined,
+  records: readonly PendingAnchorRecord[],
+  anchorId?: string
+): boolean {
+  if (activeSessionId && callback.id === activeSessionId) return true;
+  return records.some(
+    (r) =>
+      r.id === callback.id &&
+      r.state === "pending" &&
+      (anchorId === undefined || r.anchorId === anchorId)
+  );
+}
+
+/**
  * Parse same-tab return parameters (`?anchor_tx_id=…&status=…`, also
  * `transaction_id`/`id`). Callers must only honour an id that matches an
  * existing pending record — a crafted link must not create records.
@@ -752,11 +897,10 @@ export type LaunchResult = { mode: "popup"; window: Window } | { mode: "redirect
  * blocked (null or immediately closed), fall back to a same-tab redirect —
  * the pending record is already persisted, so returning to Nyx resumes it.
  *
- * The popup deliberately keeps its opener: SEP-24 completion is delivered
- * via `window.opener.postMessage`, which `noopener` would sever (and
- * `window.open(..., "noopener")` returns null, indistinguishable from a
- * blocked popup). The mitigations are the exact-origin allowlist check
- * before opening and the strict origin + source check on the callback.
+ * SECURITY EXCEPTION — popup without `noopener`, pending maintainer
+ * sign-off: see the explicit comment at the `window.open` call below. Do
+ * not copy this pattern elsewhere; every other external open in Nyx should
+ * use `noopener`/`noreferrer`.
  */
 export function launchInteractiveUrl(
   config: AnchorConfig,
@@ -766,10 +910,34 @@ export function launchInteractiveUrl(
   const url = assertAllowedInteractiveUrl(config, rawUrl).toString();
   const openWindow =
     deps.openWindow ??
-    ((target: string) =>
-      typeof window === "undefined"
-        ? null
-        : window.open(target, "nyx-anchor", "popup,width=520,height=760"));
+    ((target: string) => {
+      if (typeof window === "undefined") return null;
+      // SECURITY EXCEPTION (pending maintainer sign-off): this popup is
+      // opened WITHOUT `noopener`/`noreferrer`, deliberately. SEP-24
+      // completion is delivered by the anchor page calling
+      // `window.opener.postMessage(...)`; `noopener` severs `window.opener`
+      // (and makes `window.open` return null, indistinguishable from a
+      // blocked popup), so the callback could never arrive and Nyx could
+      // not verify which window sent it.
+      //
+      // Residual risk: the anchor page retains an opener reference and
+      // could in principle navigate this tab (tabnabbing) or post messages
+      // to it. That is accepted only for a maintainer-reviewed, allowlisted
+      // anchor, and only with these mitigations, all of which must stay:
+      //   1. `target` was just verified above to be on the exact
+      //      allowlisted TRANSFER_SERVER_SEP0024 origin (https, no embedded
+      //      credentials) — never a user- or anchor-supplied arbitrary URL.
+      //   2. Callbacks are accepted only when `event.origin` exactly equals
+      //      that origin AND `event.source` is this exact popup window
+      //      (parseAnchorCallback).
+      //   3. A callback is honoured only if its transaction id matches the
+      //      active session or a still-pending record for this anchor
+      //      (shouldAcceptAnchorCallback); everything else is ignored.
+      // If a maintainer does not sign this off, the fallback is same-tab
+      // redirect for every launch (the `navigate` path below), losing the
+      // postMessage callback but keeping return-param/status recovery.
+      return window.open(target, "nyx-anchor", "popup,width=520,height=760");
+    });
   const navigate =
     deps.navigate ??
     ((target: string) => {
@@ -796,9 +964,12 @@ export function launchInteractiveUrl(
  * Stateful helper binding one allowlisted anchor to its dependencies.
  * `start` is single-flight per request shape (double-submit returns the
  * same in-flight promise instead of creating two interactive sessions) and
- * resumes an existing pending session for the same
- * anchor/account/asset/direction instead of duplicating it — dismiss the
- * pending record first to start a fresh one.
+ * silently resumes an existing pending session only when it matches the
+ * request exactly — same anchor/account/asset/direction and the same
+ * amount and memo (see {@link findResumablePending}). A request naming a
+ * different amount or memo starts a new session instead of quietly
+ * relaunching the old one under the new figures; the old record stays in
+ * the pending list for the user to resume explicitly or dismiss.
  */
 export class Sep24Client {
   private readonly config: AnchorConfig;
@@ -849,8 +1020,9 @@ export class Sep24Client {
   private async startOnce(req: InteractiveRequest): Promise<InteractiveSession> {
     const storage =
       this.deps.storage === undefined ? defaultStorage() : this.deps.storage;
+    const nowMs = this.deps.now?.() ?? Date.now();
     const resumable = findResumablePending(
-      loadPendingRecords([this.config], storage),
+      loadPendingRecords([this.config], storage, nowMs),
       this.config,
       req
     );
@@ -860,6 +1032,10 @@ export class Sep24Client {
         url: resumable.interactiveUrl,
         direction: resumable.direction,
         assetCode: resumable.assetCode,
+        // Exact-match resume: these are the figures the session was
+        // created with, and the interstitial shows them before launch.
+        amount: resumable.amount ?? undefined,
+        memo: resumable.memo ?? undefined,
         resumed: true,
       };
     }
@@ -876,12 +1052,17 @@ export class Sep24Client {
         assetIssuer: asset?.issuer,
         direction: req.direction,
         account: req.account,
-        createdAt: new Date(this.deps.now?.() ?? Date.now()).toISOString(),
+        // Persist exactly what was requested (`null` = deliberately not
+        // specified) so a later silent resume can require an exact match.
+        amount: session.amount ?? null,
+        memo: session.memo ?? null,
+        createdAt: new Date(nowMs).toISOString(),
         state: "pending",
         interactiveUrl: session.url,
       },
       [this.config],
-      storage
+      storage,
+      nowMs
     );
     return session;
   }
