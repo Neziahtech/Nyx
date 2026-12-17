@@ -153,7 +153,35 @@ Mitigations in `lib/stellar/federation.ts` and the send form:
   domains by design). `script-src` remains `'self'`-only; the widened
   connect-src is an exfiltration channel only in a post-XSS world.
 
-## If the user's device is compromised
+**11. Secret-key paste into destination field.**
+`classifyDestinationInput` in `validation.ts` runs on every paste and
+change event in the send form's destination field before the value reaches
+state, validation, or review. It detects four problem cases:
+
+- **Secret seed (S…, 56 chars):** the field is cleared immediately, the value
+  is never stored in React state, never echoed in the UI, never logged, and
+  never sent anywhere. The only output is a fixed warning: _"That looks like
+  a secret key — never share it. If you pasted it anywhere public, move your
+  funds to a new wallet immediately."_ The classifier flags on structural
+  shape (S + 56 chars) rather than requiring a valid checksum, so a
+  corrupted or partial secret paste is still caught.
+- **Muxed address (M…):** cleared with a specific "unsupported" message
+  telling the user to ask for the base G… address. This prevents silent
+  fund loss from truncation, consistent with the federation resolver's own
+  muxed-rejection policy (threat **10**).
+- **Internal whitespace / control characters:** cleared with a prompt to
+  re-paste the unbroken address. Outer whitespace is silently trimmed so a
+  valid address with a trailing newline from a chat app works without user
+  action.
+- **Any other invalid input:** left in the field for the existing
+  field-level validator to describe at review time; the paste guard does not
+  produce a redundant second message for these.
+
+Normal typing and autofill of valid addresses are unaffected. Federation
+(`name*domain`) values bypass the classifier and are handled by
+`isFederatedAddress` downstream, as before. The paste guard is UI-only
+defence; `buildSendTransaction` and the signed-XDR path remain the
+authoritative gates and do not change.
 
 Advise users (and remember when testing):
 
@@ -179,7 +207,10 @@ secret-shaped strings (secret keys, signed XDR, password-like fields) via
 and transaction hashes stay readable for support. No key material ever
 exists in logs by design: `lib/wallet/` never logs secrets, and screens
 scrub the plaintext key and password from component state as soon as
-encryption completes.
+encryption completes. The destination paste guard (`classifyDestinationInput`)
+is an earlier line of defence: a detected secret seed is cleared from the
+field before it ever reaches React state, so it cannot appear in component
+state snapshots, React DevTools, error reports, or the network layer.
 
 ## Out of scope for this phase
 

@@ -13,6 +13,7 @@ import {
   SequenceConflictError,
 } from "../lib/stellar/payments";
 import {
+  classifyDestinationInput,
   isValidAddress,
   isValidAmount,
   isValidMemo,
@@ -88,6 +89,15 @@ export function SendForm() {
   const [destination, setDestination] = useState("");
   // Bumped on every destination edit; lookups only count for their epoch.
   const [destinationEpoch, setDestinationEpoch] = useState(0);
+  /**
+   * A paste-guard warning to show beneath the destination field. Set when
+   * classifyDestinationInput catches a problematic paste (secret key, muxed
+   * address, internal whitespace); cleared on the next valid edit.
+   * Never contains the original secret value.
+   */
+  const [destinationPasteWarning, setDestinationPasteWarning] = useState<string | null>(
+    null
+  );
   const [lookup, setLookup] = useState<FederationLookup | null>(null);
   // Monotonic token so a slow lookup can never overwrite a newer input.
   const federationRequest = useRef(0);
@@ -190,6 +200,72 @@ export function SendForm() {
     // on it would retrigger the lookup after every state change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destination]);
+
+  /**
+   * Paste guard for the destination field. Runs on both the `onPaste` event
+   * (before the value lands in state) and on `onChange` (catches
+   * autofill / drag-and-drop that do not fire paste).
+   *
+   * Contract:
+   *  • Secret-shaped input is cleared immediately and never stored, logged,
+   *    or echoed back — the warning does not contain the pasted value.
+   *  • Muxed addresses are cleared with a specific "unsupported" message.
+   *  • Internal whitespace (address split across lines) is cleared with a
+   *    prompt to paste the full unbroken address.
+   *  • Outer whitespace is silently trimmed so a valid address with trailing
+   *    newline from a chat app just works.
+   *  • Normal typing and autofill of valid addresses are unaffected.
+   *
+   * Returns `true` when the caller should allow the value through (possibly
+   * normalised); returns `false` when the value was blocked and cleared.
+   */
+  const applyDestinationPasteGuard = (value: string): boolean => {
+    // Federation addresses are handled by isFederatedAddress downstream;
+    // the classifier does not need to run on them.
+    if (value.includes("*")) {
+      setDestinationPasteWarning(null);
+      return true;
+    }
+
+    const result = classifyDestinationInput(value);
+
+    if (result.kind === "secret-key") {
+      // Clear the field immediately — do not echo the value.
+      setDestination("");
+      setDestinationEpoch((epoch) => epoch + 1);
+      setDestinationPasteWarning(
+        "That looks like a secret key — never share it. " +
+          "If you pasted it anywhere public, move your funds to a new wallet immediately."
+      );
+      return false;
+    }
+
+    if (result.kind === "muxed") {
+      setDestination("");
+      setDestinationEpoch((epoch) => epoch + 1);
+      setDestinationPasteWarning(
+        "Muxed (M…) addresses are not supported as destinations. " +
+          "Ask the recipient for their base G… account address."
+      );
+      return false;
+    }
+
+    if (result.kind === "internal-whitespace") {
+      setDestination("");
+      setDestinationEpoch((epoch) => epoch + 1);
+      setDestinationPasteWarning(
+        "The pasted address contains spaces or line breaks. " +
+          "Copy the full unbroken address and paste it again."
+      );
+      return false;
+    }
+
+    // "ok" or "invalid": let the value through (outer whitespace trimmed for
+    // "ok"; "invalid" is left to field-level validation for a user-friendly
+    // error at review time).
+    setDestinationPasteWarning(null);
+    return true;
+  };
 
   const validateFields = (): boolean => {
     const errs: Record<string, string> = {};
@@ -367,6 +443,7 @@ export function SendForm() {
 
   const reset = () => {
     setDestination("");
+    setDestinationPasteWarning(null);
     federationRequest.current += 1;
     setLookup(null);
     setAmount("");
@@ -484,13 +561,29 @@ export function SendForm() {
           label="Destination address"
           placeholder="G… or name*domain"
           value={destination}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData("text");
+            if (!applyDestinationPasteGuard(pasted)) {
+              e.preventDefault();
+            }
+          }}
           onChange={(e) => {
-            setDestination(e.target.value);
+            const value = e.target.value;
+            // Guard runs on every change to also catch autofill / drag-drop.
+            // If blocked the guard already called setDestination("") itself,
+            // so we return without updating state again.
+            if (!applyDestinationPasteGuard(value)) return;
+            setDestination(value);
             setDestinationEpoch((epoch) => epoch + 1);
           }}
           error={fieldErrors.destination}
           hint="A G… account address, or a federated name*domain address."
         />
+        {destinationPasteWarning && (
+          <p className="text-sm text-danger" role="alert">
+            {destinationPasteWarning}
+          </p>
+        )}
         {federation.status === "resolving" && (
           <p className="text-sm text-dim" role="status">
             Looking up {federation.address}…

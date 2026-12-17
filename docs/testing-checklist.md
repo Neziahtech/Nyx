@@ -60,6 +60,38 @@ you choose, and signs locally.
       to /unlock; after unlocking, nothing was signed and the form is
       intact.
 
+## 4a. Destination paste guard
+
+Automated unit coverage is in `tests/validation.test.ts`
+(`classifyDestinationInput` describe block). The manual pass below checks
+the rendered form, which the unit suite does not cover.
+
+- [ ] Paste a valid G… address with **surrounding whitespace or a trailing
+      newline** (copy from a chat app that wraps): the address lands
+      trimmed, no warning appears, the field works normally.
+- [ ] Paste a **secret key** (S… 56 chars — use the throwaway key created
+      in step 1): the field clears immediately, the secret **does not
+      appear anywhere in the page** (input, label, hint, error, console),
+      and a warning reads _"That looks like a secret key — never share it.
+      If you pasted it anywhere public, move your funds to a new wallet
+      immediately."_ The form cannot be submitted while the field is empty.
+- [ ] Paste a secret key with **surrounding whitespace**: same as above —
+      field clears, warning shows, nothing echoed.
+- [ ] Paste a **corrupted-checksum S… 56-char string** (flip the last
+      character of a real secret): still detected as secret-shaped, field
+      clears, same warning.
+- [ ] Paste a **muxed M… address** (obtain one from a Stellar SDK call in
+      the browser console): field clears, warning says "Muxed (M…)
+      addresses are not supported as destinations."
+- [ ] Paste an address split **across two lines** (insert a newline in the
+      middle): field clears, warning says "contains spaces or line
+      breaks."
+- [ ] **Type** a valid address character-by-character (or use browser
+      autofill): no warnings appear, submission proceeds normally.
+- [ ] Check DevTools → Application → React component state (or React
+      DevTools): no S… value should ever appear in `destination` state,
+      even for a fraction of a second during a secret paste.
+
 ## 5. Add a trustline and a custom asset
 
 - [ ] Trustlines page → add a code like `TEST` with an issuer you control
