@@ -46,8 +46,7 @@ export function AddressBook({
     const rows = q
       ? contacts.filter(
           (c) =>
-            c.nickname.toLowerCase().includes(q) ||
-            c.address.toLowerCase().includes(q)
+            c.nickname.toLowerCase().includes(q) || c.address.toLowerCase().includes(q)
         )
       : contacts;
     return rows.slice(0, RENDER_CAP);
@@ -172,8 +171,8 @@ export function AddressBook({
     <div className="flex flex-col gap-4 rounded-xl border border-blush-200 bg-blush-50 px-3 py-3">
       <p className="text-sm font-medium text-ink">Address book</p>
       <p className="text-xs text-dim">
-        Contacts stay in this browser. Picking one fills the full address above so
-        you can check it before sending.
+        Contacts stay in this browser. Picking one fills the full address above so you can
+        check it before sending.
       </p>
 
       <Input
@@ -239,9 +238,7 @@ export function AddressBook({
           onChange={(e) => setAddress(e.target.value)}
         />
         <div className="flex flex-wrap gap-2">
-          <Button onClick={submit}>
-            {editingId ? "Save changes" : "Add contact"}
-          </Button>
+          <Button onClick={submit}>{editingId ? "Save changes" : "Add contact"}</Button>
           {editingId && (
             <Button
               variant="secondary"

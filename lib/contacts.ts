@@ -246,9 +246,7 @@ export function createContactStore(
       const all = sorted(load());
       if (!q) return all;
       return all.filter(
-        (c) =>
-          c.nickname.toLowerCase().includes(q) ||
-          c.address.toLowerCase().includes(q)
+        (c) => c.nickname.toLowerCase().includes(q) || c.address.toLowerCase().includes(q)
       );
     },
 

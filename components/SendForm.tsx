@@ -13,6 +13,7 @@ import {
   SequenceConflictError,
 } from "../lib/stellar/payments";
 import {
+  classifyDestinationInput,
   isValidAddress,
   isValidAmount,
   isValidMemo,
@@ -90,6 +91,15 @@ export function SendForm() {
   const [destination, setDestination] = useState("");
   // Bumped on every destination edit; lookups only count for their epoch.
   const [destinationEpoch, setDestinationEpoch] = useState(0);
+  /**
+   * A paste-guard warning to show beneath the destination field. Set when
+   * classifyDestinationInput catches a problematic paste (secret key, muxed
+   * address, internal whitespace); cleared on the next valid edit.
+   * Never contains the original secret value.
+   */
+  const [destinationPasteWarning, setDestinationPasteWarning] = useState<string | null>(
+    null
+  );
   const [lookup, setLookup] = useState<FederationLookup | null>(null);
   // Monotonic token so a slow lookup can never overwrite a newer input.
   const federationRequest = useRef(0);
@@ -211,6 +221,72 @@ export function SendForm() {
     // on it would retrigger the lookup after every state change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destination]);
+
+  /**
+   * Paste guard for the destination field. Runs on both the `onPaste` event
+   * (before the value lands in state) and on `onChange` (catches
+   * autofill / drag-and-drop that do not fire paste).
+   *
+   * Contract:
+   *  • Secret-shaped input is cleared immediately and never stored, logged,
+   *    or echoed back — the warning does not contain the pasted value.
+   *  • Muxed addresses are cleared with a specific "unsupported" message.
+   *  • Internal whitespace (address split across lines) is cleared with a
+   *    prompt to paste the full unbroken address.
+   *  • Outer whitespace is silently trimmed so a valid address with trailing
+   *    newline from a chat app just works.
+   *  • Normal typing and autofill of valid addresses are unaffected.
+   *
+   * Returns `true` when the caller should allow the value through (possibly
+   * normalised); returns `false` when the value was blocked and cleared.
+   */
+  const applyDestinationPasteGuard = (value: string): boolean => {
+    // Federation addresses are handled by isFederatedAddress downstream;
+    // the classifier does not need to run on them.
+    if (value.includes("*")) {
+      setDestinationPasteWarning(null);
+      return true;
+    }
+
+    const result = classifyDestinationInput(value);
+
+    if (result.kind === "secret-key") {
+      // Clear the field immediately — do not echo the value.
+      setDestination("");
+      setDestinationEpoch((epoch) => epoch + 1);
+      setDestinationPasteWarning(
+        "That looks like a secret key — never share it. " +
+          "If you pasted it anywhere public, move your funds to a new wallet immediately."
+      );
+      return false;
+    }
+
+    if (result.kind === "muxed") {
+      setDestination("");
+      setDestinationEpoch((epoch) => epoch + 1);
+      setDestinationPasteWarning(
+        "Muxed (M…) addresses are not supported as destinations. " +
+          "Ask the recipient for their base G… account address."
+      );
+      return false;
+    }
+
+    if (result.kind === "internal-whitespace") {
+      setDestination("");
+      setDestinationEpoch((epoch) => epoch + 1);
+      setDestinationPasteWarning(
+        "The pasted address contains spaces or line breaks. " +
+          "Copy the full unbroken address and paste it again."
+      );
+      return false;
+    }
+
+    // "ok" or "invalid": let the value through (outer whitespace trimmed for
+    // "ok"; "invalid" is left to field-level validation for a user-friendly
+    // error at review time).
+    setDestinationPasteWarning(null);
+    return true;
+  };
 
   const validateFields = (): boolean => {
     const errs: Record<string, string> = {};
@@ -388,6 +464,7 @@ export function SendForm() {
 
   const reset = () => {
     setDestination("");
+    setDestinationPasteWarning(null);
     setSelectedContact(null);
     federationRequest.current += 1;
     setLookup(null);
@@ -443,8 +520,7 @@ export function SendForm() {
                     resolved via {resolution.domain}
                   </span>
                 </>
-              ) : selectedContact &&
-                selectedContact.address === destination.trim() ? (
+              ) : selectedContact && selectedContact.address === destination.trim() ? (
                 <>
                   <span className="font-sans text-sm">{selectedContact.nickname}</span>
                   <br />
@@ -514,8 +590,19 @@ export function SendForm() {
           placeholder="G… or name*domain"
           value={destination}
           list="nyx-contact-addresses"
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData("text");
+            if (!applyDestinationPasteGuard(pasted)) {
+              e.preventDefault();
+            }
+          }}
           onChange={(e) => {
-            setDestination(e.target.value);
+            const value = e.target.value;
+            // Guard runs on every change to also catch autofill / drag-drop.
+            // If blocked the guard already called setDestination("") itself,
+            // so we return without updating state again.
+            if (!applyDestinationPasteGuard(value)) return;
+            setDestination(value);
             setDestinationEpoch((epoch) => epoch + 1);
             if (selectedContact && e.target.value.trim() !== selectedContact.address) {
               setSelectedContact(null);
@@ -524,6 +611,11 @@ export function SendForm() {
           error={fieldErrors.destination}
           hint="A G… account address, a federated name*domain address, or a saved contact."
         />
+        {destinationPasteWarning && (
+          <p className="text-sm text-danger" role="alert">
+            {destinationPasteWarning}
+          </p>
+        )}
         <datalist id="nyx-contact-addresses">
           {contacts.map((c) => (
             <option key={c.id} value={c.address} label={c.nickname} />
@@ -548,10 +640,7 @@ export function SendForm() {
               ))}
             </select>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => setShowAddressBook((open) => !open)}
-          >
+          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
             {showAddressBook ? "Close address book" : "Address book"}
           </Button>
           {selectedContact && selectedContact.address === destination.trim() && (

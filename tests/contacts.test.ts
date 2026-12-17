@@ -155,7 +155,11 @@ describe("contact store", () => {
         ],
       })
     );
-    expect(makeStore(storage).list().map((c) => c.nickname)).toEqual(["Sister"]);
+    expect(
+      makeStore(storage)
+        .list()
+        .map((c) => c.nickname)
+    ).toEqual(["Sister"]);
   });
 
   it("reports storage-full instead of pretending the save worked", () => {
@@ -179,9 +183,7 @@ describe("export and import", () => {
     const report = to.importJson(from.exportJson());
     expect(report.needsConsent).toBe(false);
     expect(report.added).toHaveLength(2);
-    expect(
-      to.list().map(({ nickname, address }) => ({ nickname, address }))
-    ).toEqual(
+    expect(to.list().map(({ nickname, address }) => ({ nickname, address }))).toEqual(
       from.list().map(({ nickname, address }) => ({ nickname, address }))
     );
   });
@@ -230,9 +232,9 @@ describe("export and import", () => {
       /too large/
     );
     expect(() => store.importJson("not json")).toThrowError(/not valid JSON/);
-    expect(() => store.importJson(JSON.stringify({ version: 99, contacts: [] }))).toThrowError(
-      /does not match/
-    );
+    expect(() =>
+      store.importJson(JSON.stringify({ version: 99, contacts: [] }))
+    ).toThrowError(/does not match/);
     expect(store.list()).toEqual([]);
   });
 
@@ -242,7 +244,13 @@ describe("export and import", () => {
     const file = JSON.stringify({
       version: 1,
       contacts: [
-        { id: existing.id, nickname: "Landlord", address: B, createdAt: "t", updatedAt: "t" },
+        {
+          id: existing.id,
+          nickname: "Landlord",
+          address: B,
+          createdAt: "t",
+          updatedAt: "t",
+        },
       ],
     });
     const report = store.importJson(file);
