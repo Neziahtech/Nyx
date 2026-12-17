@@ -136,3 +136,160 @@ test("Horizon op_no_trust_line is explained, not shown raw", async ({
   await expect(page.getByRole("heading", { name: "Review payment" })).toBeVisible();
   expect(horizon.submissions()).toBe(1);
 });
+
+test("QR scan degrades cleanly when BarcodeDetector is unavailable", async ({
+  page,
+  baseURL,
+}) => {
+  await page.addInitScript(() => {
+    delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+  });
+  await mockHorizon(page, new URL(baseURL!).origin);
+  await createWalletViaUi(page);
+  await openSend(page);
+
+  await expect(
+    page.getByRole("button", { name: "Scan QR code for destination address" })
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("QR camera scan is not supported in this browser")
+  ).toBeVisible();
+
+  // Existing paste path remains untouched.
+  await page.getByLabel("Destination address").fill(COUNTERPARTY);
+  await expect(page.getByLabel("Destination address")).toHaveValue(COUNTERPARTY);
+});
+
+test("QR scan fills destination on 320px mobile without auto-submitting and stops camera tracks", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript((targetAddress) => {
+    const state = { trackStopped: false, getUserMediaCalls: 0 };
+    (window as unknown as { __qrTestState: typeof state }).__qrTestState = state;
+
+    class MockBarcodeDetector {
+      static async getSupportedFormats() {
+        return ["qr_code"];
+      }
+      async detect() {
+        return [{ rawValue: `  ${targetAddress}\n` }];
+      }
+    }
+    (window as unknown as { BarcodeDetector: unknown }).BarcodeDetector =
+      MockBarcodeDetector;
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          state.getUserMediaCalls += 1;
+          return {
+            getTracks: () => [
+              {
+                stop: () => {
+                  state.trackStopped = true;
+                },
+              },
+            ],
+          };
+        },
+      },
+    });
+
+    Object.defineProperty(HTMLMediaElement.prototype, "readyState", {
+      configurable: true,
+      get: () => 4,
+    });
+    Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", {
+      configurable: true,
+      get: () => 640,
+    });
+    HTMLMediaElement.prototype.play = async () => {};
+  }, COUNTERPARTY);
+
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin);
+  await createWalletViaUi(page);
+  await openSend(page);
+
+  const scanButton = page.getByRole("button", {
+    name: "Scan QR code for destination address",
+  });
+  await expect(scanButton).toBeVisible();
+
+  // Camera permission is not requested until user taps Scan QR.
+  const beforeTap = await page.evaluate(
+    () =>
+      (window as unknown as { __qrTestState: { getUserMediaCalls: number } })
+        .__qrTestState.getUserMediaCalls
+  );
+  expect(beforeTap).toBe(0);
+
+  // No horizontal overflow at 320px.
+  const hasOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth
+  );
+  expect(hasOverflow).toBe(false);
+
+  await scanButton.click();
+
+  // Destination is filled, modal closes, tracks are stopped, and form does NOT auto-submit.
+  await expect(page.getByLabel("Destination address")).toHaveValue(COUNTERPARTY);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review payment" })).toHaveCount(0);
+  expect(horizon.submissions()).toBe(0);
+
+  const afterScan = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __qrTestState: { trackStopped: boolean; getUserMediaCalls: number };
+        }
+      ).__qrTestState
+  );
+  expect(afterScan.getUserMediaCalls).toBe(1);
+  expect(afterScan.trackStopped).toBe(true);
+});
+
+test("QR scan shows permission-denied message and keeps paste working", async ({
+  page,
+  baseURL,
+}) => {
+  await page.addInitScript(() => {
+    class MockBarcodeDetector {
+      static async getSupportedFormats() {
+        return ["qr_code"];
+      }
+      async detect() {
+        return [];
+      }
+    }
+    (window as unknown as { BarcodeDetector: unknown }).BarcodeDetector =
+      MockBarcodeDetector;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          const err = new Error("Permission denied");
+          err.name = "NotAllowedError";
+          throw err;
+        },
+      },
+    });
+  });
+
+  await mockHorizon(page, new URL(baseURL!).origin);
+  await createWalletViaUi(page);
+  await openSend(page);
+
+  await page
+    .getByRole("button", { name: "Scan QR code for destination address" })
+    .click();
+  await expect(page.getByText(/Camera permission was denied/)).toBeVisible();
+  await page.getByRole("button", { name: "Use paste instead" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByLabel("Destination address").fill(COUNTERPARTY);
+  await expect(page.getByLabel("Destination address")).toHaveValue(COUNTERPARTY);
+});
