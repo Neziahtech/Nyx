@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { ExternalLink } from "./ui/ExternalLink";
+
 import { stellarConfig } from "../lib/stellar/config";
 
 /**
@@ -40,27 +42,23 @@ export function NetworkBanner() {
       <span className="mx-2 text-dim" aria-hidden="true">
         ·
       </span>
-      <a
+      <ExternalLink
         className="font-medium text-blush-500 hover:text-blush-600"
         href={stellarConfig.explorerBaseUrl}
-        target="_blank"
-        rel="noreferrer"
       >
         Explorer
-      </a>
+      </ExternalLink>
       {stellarConfig.friendbotUrl && (
         <>
           <span className="mx-2 text-dim" aria-hidden="true">
             ·
           </span>
-          <a
+          <ExternalLink
             className="font-medium text-blush-500 hover:text-blush-600"
             href={stellarConfig.friendbotUrl}
-            target="_blank"
-            rel="noreferrer"
           >
             Friendbot
-          </a>
+          </ExternalLink>
         </>
       )}
       <span className="mx-2 text-dim" aria-hidden="true">
