@@ -32,6 +32,7 @@ import {
 } from "../lib/wallet/session";
 import { logoutWallet, walletStored } from "../lib/wallet/wallet";
 import { friendlyErrorMessage } from "../lib/errors";
+import { clearAccountLabel as clearStoredAccountLabel, loadAccountLabel, saveAccountLabel } from "../lib/account-label";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -50,6 +51,10 @@ interface WalletContextValue {
   account: AccountRecord | null;
   balances: Balance[];
   reserve: ReserveInfo | null;
+  /** Optional device-local nickname, always alongside the public address. */
+  accountLabel: string | null;
+  setAccountLabel: (label: string) => void;
+  clearAccountLabel: () => void;
   /** The account has no on-chain record yet (needs funding). */
   notFunded: boolean;
   status: AccountStatus;
@@ -71,6 +76,7 @@ const WalletContext = createContext<WalletContextValue | null>(null);
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [walletStatus, setWalletStatus] = useState<WalletStatus>("checking");
   const [publicKey, setPublicKey] = useState<string | null>(null);
+  const [accountLabel, setAccountLabelState] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountRecord | null>(null);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [reserve, setReserve] = useState<ReserveInfo | null>(null);
@@ -187,7 +193,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     clearAccountState();
   }, [clearAccountState]);
 
-  const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
+  const setAccountLabel = useCallback((label: string) => {\n    const key = keyRef.current;\n    if (!key) return;\n    setAccountLabelState(saveAccountLabel(key, label));\n  }, []);\n\n  const clearAccountLabel = useCallback(() => {\n    clearStoredAccountLabel();\n    setAccountLabelState(null);\n  }, []);\n\n  const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
     // Throws WalletLockedError if the session auto-locked mid-form; the gate
     // then routes to /unlock.
     const signedXdr = signTransactionXdr(tx.toXdr());

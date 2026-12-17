@@ -8,6 +8,8 @@ import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
+import { Input } from "../../components/ui/Input";
+import { useWallet } from "../../components/WalletProvider";
 
 /**
  * Build/network transparency page.
@@ -23,6 +25,9 @@ const BUILD_COMMIT = process.env.NEXT_PUBLIC_COMMIT_SHA ?? "local";
 type CheckState = "idle" | "checking" | "ok" | "error";
 
 export default function StatusPage() {
+  const { publicKey, accountLabel, setAccountLabel, clearAccountLabel } = useWallet();
+  const [labelDraft, setLabelDraft] = useState(accountLabel ?? "");
+  const [labelError, setLabelError] = useState<string | null>(null);
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
 

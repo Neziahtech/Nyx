@@ -27,7 +27,7 @@ const TABS = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { publicKey, walletStatus, lock, logout } = useWallet();
+  const { publicKey, accountLabel, walletStatus, lock, logout } = useWallet();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
 
@@ -71,7 +71,7 @@ export function Header() {
           </span>
           {publicKey && (
             <div className="flex items-center gap-2">
-              <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
+              {accountLabel && <span className="max-w-[9rem] truncate text-xs font-medium text-ink">{accountLabel}</span>}\n              <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
                 {publicKey.slice(0, 6)}…{publicKey.slice(-6)}
               </span>
               <Button variant="ghost" onClick={lock}>
