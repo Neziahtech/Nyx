@@ -28,6 +28,17 @@ export function isValidAddress(address: string): boolean {
 }
 
 /**
+ * Split a valid account address into exact four-character groups.
+ *
+ * @returns the groups for a valid address, or null for invalid input.
+ */
+export function groupAddressFingerprint(address: string): string[] | null {
+  const trimmed = address.trim();
+  if (!isValidAddress(trimmed)) return null;
+  return trimmed.match(/.{1,4}/g);
+}
+
+/**
  * Check a Soroban contract id (C-address, checksum included).
  *
  * @returns true if `contractId` is a valid contract strkey.
