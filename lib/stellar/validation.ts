@@ -28,6 +28,37 @@ export function isValidAddress(address: string): boolean {
 }
 
 /**
+ * Check a Soroban contract id (C-address, checksum included).
+ *
+ * @returns true if `contractId` is a valid contract strkey.
+ */
+export function isValidContractId(contractId: string): boolean {
+  const trimmed = contractId.trim();
+  if (!trimmed.startsWith("C") || trimmed.length !== 56) return false;
+  try {
+    return StrKey.isValidContract(trimmed);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Check a muxed account address (M-address: an ed25519 key plus a 64-bit
+ * id). Nyx does not send to muxed addresses yet; this exists so callers
+ * can recognise one and explain, instead of truncating it to the base
+ * account — which can deliver funds to the wrong party.
+ */
+export function isValidMuxedAddress(address: string): boolean {
+  const trimmed = address.trim();
+  if (!trimmed.startsWith("M")) return false;
+  try {
+    return StrKey.isValidMed25519PublicKey(trimmed);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Check an asset code: 1-12 alphanumeric characters (the Stellar limit).
  */
 export function isValidAssetCode(code: string): boolean {

@@ -4,10 +4,14 @@
  * Note: Next 14 loads config only from `next.config.js`/`.mjs`, so this file
  * stays JavaScript even though the app itself is strict TypeScript.
  *
- * The app runs entirely against Horizon over HTTPS and holds only an
- * encrypted keystore blob in localStorage, so the production CSP is strict:
- * no remote scripts, no frames, no form targets, and network access limited
- * to the Horizon/Friendbot origins the app actually calls.
+ * The app runs against Horizon over HTTPS and holds only an encrypted
+ * keystore blob in localStorage, so the production CSP is strict: no
+ * remote scripts, no frames, no form targets. `connect-src` is the one
+ * deliberate exception: SEP-0002 federation resolves `name*domain` by
+ * fetching that domain's stellar.toml and federation server, which are
+ * arbitrary HTTPS origins by design, so connect-src allows https: while
+ * script-src stays locked to 'self'. See docs/security.md (federation
+ * threat notes) for the tradeoff.
  *
  * 'unsafe-inline' for scripts and styles is required by Next.js itself: it
  * injects inline bootstrap scripts and optimizes Tailwind's single
@@ -34,6 +38,10 @@ const CONNECT_SRC = [
   "https://horizon-testnet.stellar.org",
   "https://horizon.stellar.org",
   "https://friendbot.stellar.org",
+  // SEP-0002 federation: stellar.toml and federation servers live on
+  // arbitrary user-entered domains, HTTPS only. The resolver binds every
+  // answer to the exact domain typed (no cross-host or http redirects).
+  "https:",
 ].join(" ");
 
 const csp = [

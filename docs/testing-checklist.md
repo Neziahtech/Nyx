@@ -160,3 +160,64 @@ Invariants under test:
 Known gap pinned by the suite: `isValidAmount` has no upper bound, so
 amounts above int64-max stroops pass validation and only fail inside the
 SDK operation builder. Proposed for maintainer review.
+
+## 13. StreamPay companion (read-only stream viewer)
+
+Requires a deployment configured with `NEXT_PUBLIC_STREAMPAY_CONTRACT_ID`
+(and optionally `NEXT_PUBLIC_STREAMPAY_APP_URL`) on testnet, plus a known
+testnet StreamPay stream paying the Nyx account. Record the stream id,
+contract id, and ledger time used when this walkthrough is run.
+
+- [ ] Streams tab → panel is labelled **Read-only**; no button implies a
+      claim can be submitted from Nyx.
+- [ ] Enter the known stream id → sender, recipient, asset code with the
+      issuer in full, total, streamed-so-far, already claimed,
+      claimable-now, start/end, and phase all render; amounts show exactly
+      7 decimal places and an "as of ledger time" line is stated.
+- [ ] Wait a minute without touching anything → figures do not tick.
+      **Refresh** re-reads and the as-of ledger time advances.
+- [ ] Claim-readiness checklist: recipient, trustline, and claimable each
+      show pass/blocked accurately for the connected account.
+- [ ] Look up a stream paying a **different** recipient → recipient check
+      blocks and nothing suggests the connected account can claim it.
+- [ ] Stream in an asset with no trustline → trustline check blocks and
+      links to the trustlines page; same code from a different issuer
+      still blocks, with both issuers shown in full.
+- [ ] Malformed id (`abc`, `4.2`, empty) → inline error, no lookup.
+      Unknown numeric id → "no stream exists" error, not zeroes.
+- [ ] Claim deep-link (when `NEXT_PUBLIC_STREAMPAY_APP_URL` is set) opens
+      the stream in StreamPay; Nyx itself signs and submits nothing.
+- [ ] With the contract id unset, the panel explains it is not configured;
+      on a mainnet build it explains the companion is testnet-only.
+
+## 14. Federated addresses (SEP-0002)
+
+Automated coverage is `tests/federation.test.ts` (mocked fetch/toml
+fixtures: success, cache expiry, and every rejection class — wrong-domain
+toml, bad checksum, oversized memo, redirect to http, homograph domain,
+muxed account, id/hash memo). The resolver was also smoke-tested live
+against real domains during development: a name the domain does not know
+maps to the "doesn't know the name" message, a domain with no federation
+endpoint maps to the "doesn't offer federation lookups" message, and a
+homograph domain is rejected before any fetch. A known-account resolution
+plus testnet payment still needs the manual run below — it requires a real
+federated account whose owner can confirm receipt and memo.
+
+- [ ] Send → destination = a known testnet federated address
+      (`name*domain`) → after a short pause the confirmation panel shows
+      the full resolved `G…` account, the domain, and any required memo.
+- [ ] **Review payment** stays blocked until the confirmation checkbox is
+      ticked; editing the destination clears the confirmation.
+- [ ] If the federation answer carries a memo, the memo field shows it
+      locked with the explanation, and the review screen repeats it as
+      required/locked. The payment lands with that memo attached.
+- [ ] Destination with a lookalike domain (non-ASCII letter) → rejected
+      with the lookalike warning, no lookup sent.
+- [ ] Destination `name*example.com:8443` (port) or with credentials →
+      invalid-domain error, never treated as a raw address.
+- [ ] Unknown name at a real federation domain → "doesn't know the name"
+      message; domain without federation → "doesn't offer federation
+      lookups" message.
+- [ ] Confirm a resolution, wait over a minute on the review screen, then
+      confirm → the lookup is re-checked before signing; if the answer
+      changed, submission blocks and demands re-confirmation.
