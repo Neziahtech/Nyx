@@ -216,3 +216,17 @@ The gate should be re-locked after each upgrade chain completes.
 - Address-book / memo protection against look-alike strkeys.
 - A professional review of `lib/wallet/` before any mainnet use.
 - Optional WebAuthn/passkey wrapping of the keystore password.
+
+## Asset search and anchors (2026-12)
+
+Asset identity is code+issuer. Search queries go only to the configured
+Horizon `/assets` endpoint; secret-shaped input is rejected locally and never
+sent. Ranking puts exact code and user-pinned issuers first and flags same-code
+copycats; no issuer is labelled official. Selecting a result requires
+confirming the full issuer.
+
+SEP-24 anchors come only from a reviewed in-repo allowlist (empty by default).
+Interactive URLs must match the allowlisted transfer-server origin, callbacks
+must match both origin and the opened window, and SEP-10 challenges are fully
+validated before the existing session signer signs. Anchor text is shown as
+plain, capped text only.

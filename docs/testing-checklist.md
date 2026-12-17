@@ -217,3 +217,17 @@ federated account whose owner can confirm receipt and memo.
 - [ ] Confirm a resolution, wait over a minute on the review screen, then
       confirm → the lookup is re-checked before signing; if the answer
       changed, submission blocks and demands re-confirmation.
+## 15. Asset search, trustline limits, anchors, E2E harness
+
+- [ ] Search a code with copycats: pinned/existing issuer first, full issuer
+      and copycat warnings shown; `CODE:ISSUER` resolves to one asset;
+      pasting a secret-shaped string warns and sends no request.
+- [ ] Trustline dashboard: headroom = limit − balance − buying liabilities;
+      near-limit (≥90%), full, zero-limit, unlimited, and unauthorised states
+      read correctly with freshness label.
+- [ ] Anchors page with empty allowlist shows the honest unconfigured state.
+      With a maintainer-reviewed test anchor: deposit/withdraw launch,
+      leaving-Nyx interstitial, callback tx-id persists across reload.
+- [ ] Playwright harness: see docs/e2e-playwright.md — specs/config/docs are
+      delivered, but the devDependency and CI workflow await maintainer
+      approval (#81 gate); do not install until approved.
