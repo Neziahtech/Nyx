@@ -29,6 +29,7 @@ lives in `app/` and `components/` and holds no business logic.
 │   account.ts    load account, balances, reserves   │
 │   payments.ts   send-tx building, history paging   │
 │   trustlines.ts changeTrust building               │
+│   federation.ts SEP-0002 name*domain resolution    │
 │   validation.ts input checks, exact decimals       │
 ├────────────────────────────────────────────────────┤
 │ lib/env.ts      startup schema validation          │
@@ -44,7 +45,11 @@ lives in `app/` and `components/` and holds no business logic.
    follows the 5-minute auto-lock live. The `AccountResponse` is loaded via
    `account.ts` → `client.ts` → Horizon.
 2. `SendForm` collects input and calls `validation.ts` for immediate
-   feedback. It never builds XDR itself.
+   feedback. It never builds XDR itself. A `name*domain` destination is
+   resolved by `federation.ts` (debounced, UI-free): the form shows an
+   anti-spoof confirmation panel with the full resolved account and domain,
+   locks any federation-required memo, and re-resolves on entering review,
+   blocking submission if the answer changed since confirmation.
 3. On "Review", `payments.fetchBaseFee()` + `estimateFeeXlm()` produce the
    fee estimate shown to the user.
 4. On "Confirm", `payments.buildSendTransaction()` re-validates everything

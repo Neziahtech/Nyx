@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
@@ -21,13 +21,57 @@ import {
 } from "../lib/stellar/validation";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
+import {
+  isFederatedAddress,
+  isResolutionFresh,
+  resolutionChanged,
+  resolveFederatedAddress,
+  type FederationResolution,
+} from "../lib/stellar/federation";
 import { friendlyErrorMessage } from "../lib/errors";
+
+/**
+ * Federation lookup state for a `name*domain` destination. A resolution is
+ * only ever trusted after the user explicitly confirms the resolved
+ * account, and it is re-checked on entering review (and again at confirm
+ * if it has expired) so a changed answer blocks submission.
+ */
+type FederationState =
+  | { status: "idle" }
+  | { status: "resolving"; address: string }
+  | { status: "resolved"; resolution: FederationResolution; confirmed: boolean }
+  | { status: "error"; address: string; message: string };
+
+/**
+ * Last completed lookup, keyed by the exact input it answered and the
+ * destination-edit epoch it answered in. The epoch increments on every
+ * destination edit, so editing away and re-typing the identical address
+ * cannot resurrect a previous resolution or its confirmation.
+ */
+type FederationLookup =
+  | {
+      status: "resolved";
+      address: string;
+      epoch: number;
+      resolution: FederationResolution;
+      confirmed: boolean;
+    }
+  | { status: "error"; address: string; epoch: number; message: string };
+
+/** Pause after typing before a federation lookup fires. */
+const FEDERATION_DEBOUNCE_MS = 600;
 
 /**
  * Send flow: form -> validation -> review (with fee estimate) -> in-memory
  * signature from the unlocked session -> Horizon submission -> result with
  * explorer link. Nothing is signed until the user confirms on the review
  * card.
+ *
+ * A `name*domain` destination is resolved via SEP-0002 federation
+ * (`lib/stellar/federation.ts`): debounced lookup, an anti-spoof
+ * confirmation panel showing the full resolved account and domain, a
+ * locked federation memo when one is required, and a re-resolution on
+ * entering review that blocks submission if the answer changed.
  */
 export function SendForm() {
   const {
@@ -42,6 +86,11 @@ export function SendForm() {
   } = useWallet();
 
   const [destination, setDestination] = useState("");
+  // Bumped on every destination edit; lookups only count for their epoch.
+  const [destinationEpoch, setDestinationEpoch] = useState(0);
+  const [lookup, setLookup] = useState<FederationLookup | null>(null);
+  // Monotonic token so a slow lookup can never overwrite a newer input.
+  const federationRequest = useRef(0);
   const [assetKey, setAssetKey] = useState("native");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
@@ -71,27 +120,169 @@ export function SendForm() {
       ? subtractAmounts(selected.balance.total, reserve.totalReserved)
       : (selected?.balance.total ?? "0");
 
+  const federated = isFederatedAddress(destination);
+  // Derived, not stored: a lookup only counts for the exact input it
+  // answered, so editing the destination instantly invalidates any
+  // previous resolution and its confirmation.
+  const trimmedDestination = destination.trim();
+  const federation: FederationState = !federated
+    ? { status: "idle" }
+    : lookup && lookup.address === trimmedDestination && lookup.epoch === destinationEpoch
+      ? lookup.status === "resolved"
+        ? {
+            status: "resolved",
+            resolution: lookup.resolution,
+            confirmed: lookup.confirmed,
+          }
+        : { status: "error", address: lookup.address, message: lookup.message }
+      : { status: "resolving", address: trimmedDestination };
+  const resolution = federation.status === "resolved" ? federation.resolution : null;
+  // A memo demanded by federation is applied and locked: dropping it can
+  // lose funds at exchanges/anchors, so it cannot be edited away while
+  // the federated destination stands. The user's own memo text is kept
+  // underneath and comes back if the destination stops being federated.
+  const federationMemo = resolution?.memo;
+  const effectiveMemo = federationMemo ?? memo;
+
+  // Debounced federation lookup. Editing is never blocked by a slow
+  // server: input stays live, and stale answers are dropped by token.
+  useEffect(() => {
+    const address = destination.trim();
+    if (!isFederatedAddress(address)) {
+      federationRequest.current += 1;
+      return;
+    }
+    if (
+      lookup?.status === "resolved" &&
+      lookup.address === address &&
+      lookup.epoch === destinationEpoch &&
+      isResolutionFresh(lookup.resolution)
+    ) {
+      return; // already resolved for exactly this input; keep confirmation
+    }
+    const epoch = destinationEpoch;
+    const request = ++federationRequest.current;
+    const timer = setTimeout(() => {
+      resolveFederatedAddress(address).then(
+        (resolved) => {
+          if (federationRequest.current !== request) return;
+          setLookup({
+            status: "resolved",
+            address,
+            epoch,
+            resolution: resolved,
+            confirmed: false,
+          });
+        },
+        (e: unknown) => {
+          if (federationRequest.current !== request) return;
+          setLookup({
+            status: "error",
+            address,
+            epoch,
+            message: friendlyErrorMessage(e),
+          });
+        }
+      );
+    }, FEDERATION_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // lookup is read only to avoid re-resolving the same input; depending
+    // on it would retrigger the lookup after every state change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destination]);
+
   const validateFields = (): boolean => {
     const errs: Record<string, string> = {};
-    if (!isValidAddress(destination)) {
+    if (federated) {
+      // A federated destination is only usable once resolved, confirmed
+      // by the user, and still fresh. Never fall back to a raw reading.
+      if (federation.status === "resolving") {
+        errs.destination = "Wait for the federation lookup to finish.";
+      } else if (federation.status === "error") {
+        errs.destination = federation.message;
+      } else if (federation.status !== "resolved") {
+        errs.destination =
+          "Enter a federated address as name*domain, or a G… account address.";
+      } else if (!federation.confirmed) {
+        errs.destination =
+          "Confirm the resolved account below before reviewing the payment.";
+      }
+      // An expired-but-confirmed resolution is not blocked here: both
+      // entering review and confirming re-resolve and compare first.
+    } else if (!isValidAddress(destination)) {
       errs.destination =
-        "Enter a valid Stellar account address (starts with G, 56 characters).";
+        "Enter a valid Stellar account address (starts with G, 56 characters), or a federated name*domain address.";
     }
     if (!isValidAmount(amount)) {
       errs.amount = "Enter a positive amount with at most 7 decimal places.";
     } else if (!isAmountWithinBalance(amount, spendable)) {
       errs.amount = `Amount exceeds your spendable balance (${spendable} after reserves).`;
     }
-    if (memo && !isValidMemo(memo)) {
+    if (!federationMemo && memo && !isValidMemo(memo)) {
       errs.memo = "Memo must be at most 28 bytes.";
     }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
+  /**
+   * Re-resolve a confirmed federated destination and compare against what
+   * the user confirmed. Returns false (with state and message already set)
+   * when submission must block: lookup failed, or the answer changed.
+   */
+  const recheckFederation = async (): Promise<boolean> => {
+    if (!federated || federation.status !== "resolved") return true;
+    const confirmed = federation.resolution;
+    const address = trimmedDestination;
+    federationRequest.current += 1;
+    let fresh: FederationResolution;
+    try {
+      fresh = await resolveFederatedAddress(confirmed.federatedAddress, {
+        forceRefresh: true,
+      });
+    } catch (e) {
+      setLookup({
+        status: "error",
+        address,
+        epoch: destinationEpoch,
+        message: friendlyErrorMessage(e),
+      });
+      setError(
+        "The federation lookup could not be re-checked, so this payment is blocked until it succeeds."
+      );
+      setStage("form");
+      return false;
+    }
+    if (resolutionChanged(confirmed, fresh)) {
+      setLookup({
+        status: "resolved",
+        address,
+        epoch: destinationEpoch,
+        resolution: fresh,
+        confirmed: false,
+      });
+      setError(
+        `The account for ${fresh.federatedAddress} changed since you confirmed it. Check the new account carefully and confirm again before sending.`
+      );
+      setStage("form");
+      return false;
+    }
+    setLookup({
+      status: "resolved",
+      address,
+      epoch: destinationEpoch,
+      resolution: fresh,
+      confirmed: true,
+    });
+    return true;
+  };
+
   const goToReview = async () => {
     setError(null);
     if (!validateFields()) return;
+    // Freshness is enforced here, not just at typing time: re-resolve on
+    // entering review and block if the answer moved since confirmation.
+    if (!(await recheckFederation())) return;
     setStage("review");
     try {
       setFeeXlm(estimateFeeXlm(1, await fetchBaseFee()));
@@ -106,6 +297,17 @@ export function SendForm() {
     if (!account || !publicKey) return;
     if (!validateFields()) {
       setStage("form");
+      return;
+    }
+    // Cache expiry forces re-resolution rather than indefinite trust: if
+    // the confirmed lookup aged out on the review screen, re-check it
+    // (and block on any change) before anything is signed.
+    if (
+      federated &&
+      federation.status === "resolved" &&
+      !isResolutionFresh(federation.resolution) &&
+      !(await recheckFederation())
+    ) {
       return;
     }
     setStage("sending");
@@ -135,11 +337,13 @@ export function SendForm() {
       const tx = buildSendTransaction({
         source: publicKey,
         sequence: account.sequence,
-        destination: destination.trim(),
+        // Federated destinations pay the confirmed resolved account,
+        // never the name*domain text itself.
+        destination: resolution ? resolution.accountId : destination.trim(),
         assetCode: asset.assetCode,
         assetIssuer: asset.assetIssuer,
         amount: amount.trim(),
-        memo: memo || undefined,
+        memo: effectiveMemo || undefined,
         spendable,
         baseFee: baseFee?.toString(),
       });
@@ -163,6 +367,8 @@ export function SendForm() {
 
   const reset = () => {
     setDestination("");
+    federationRequest.current += 1;
+    setLookup(null);
     setAmount("");
     setMemo("");
     setAssetKey("native");
@@ -204,7 +410,21 @@ export function SendForm() {
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-dim">To</dt>
-            <dd className="break-all font-mono text-xs text-ink">{destination.trim()}</dd>
+            <dd className="break-all text-right font-mono text-xs text-ink">
+              {resolution ? (
+                <>
+                  <span className="font-sans text-sm">{resolution.federatedAddress}</span>
+                  <br />
+                  {resolution.accountId}
+                  <br />
+                  <span className="font-sans text-dim">
+                    resolved via {resolution.domain}
+                  </span>
+                </>
+              ) : (
+                destination.trim()
+              )}
+            </dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-dim">Asset</dt>
@@ -214,10 +434,17 @@ export function SendForm() {
             <dt className="text-dim">Amount</dt>
             <dd className="font-medium text-ink">{amount.trim()}</dd>
           </div>
-          {memo && (
+          {effectiveMemo && (
             <div className="flex justify-between gap-4">
               <dt className="text-dim">Memo</dt>
-              <dd className="text-ink">{memo}</dd>
+              <dd className="text-right text-ink">
+                {effectiveMemo}
+                {federationMemo && resolution && (
+                  <span className="block text-xs text-dim">
+                    required by {resolution.domain} — locked
+                  </span>
+                )}
+              </dd>
             </div>
           )}
           <div className="flex justify-between">
@@ -255,11 +482,70 @@ export function SendForm() {
       <div className="flex flex-col gap-4">
         <Input
           label="Destination address"
-          placeholder="G…"
+          placeholder="G… or name*domain"
           value={destination}
-          onChange={(e) => setDestination(e.target.value)}
+          onChange={(e) => {
+            setDestination(e.target.value);
+            setDestinationEpoch((epoch) => epoch + 1);
+          }}
           error={fieldErrors.destination}
+          hint="A G… account address, or a federated name*domain address."
         />
+        {federation.status === "resolving" && (
+          <p className="text-sm text-dim" role="status">
+            Looking up {federation.address}…
+          </p>
+        )}
+        {federation.status === "error" && (
+          <p className="text-sm text-danger" role="alert">
+            {federation.message}
+          </p>
+        )}
+        {federation.status === "resolved" && (
+          <div className="rounded-xl border border-blush-200 bg-blush-50 px-3 py-3">
+            <p className="text-sm font-medium text-ink">
+              {federation.resolution.federatedAddress} resolves to:
+            </p>
+            <p className="mt-1 break-all font-mono text-xs text-ink">
+              {federation.resolution.accountId}
+            </p>
+            <dl className="mt-2 space-y-1 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-dim">Domain</dt>
+                <dd className="font-medium text-ink">{federation.resolution.domain}</dd>
+              </div>
+              {federation.resolution.memo && (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-dim">Required memo</dt>
+                  <dd className="text-ink">{federation.resolution.memo}</dd>
+                </div>
+              )}
+            </dl>
+            <p className="mt-2 text-xs text-dim">
+              Whoever controls {federation.resolution.domain} controls where this name
+              points. Check the domain spelling and the full account id against who you
+              mean to pay — a lookalike domain resolves to someone else&apos;s account.
+            </p>
+            <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={federation.confirmed}
+                onChange={(e) =>
+                  setLookup({
+                    status: "resolved",
+                    address: trimmedDestination,
+                    epoch: destinationEpoch,
+                    resolution: federation.resolution,
+                    confirmed: e.target.checked,
+                  })
+                }
+                className="mt-0.5 accent-blush-500"
+              />
+              I checked — this is the right account for{" "}
+              {federation.resolution.federatedAddress}.
+            </label>
+          </div>
+        )}
         <div className="flex flex-col gap-1">
           <label htmlFor="asset" className="text-sm font-medium text-ink">
             Asset
@@ -288,11 +574,17 @@ export function SendForm() {
           hint={`Spendable: ${spendable}`}
         />
         <Input
-          label="Memo (optional)"
+          label={federationMemo ? "Memo (required by federation)" : "Memo (optional)"}
           placeholder="Up to 28 bytes"
-          value={memo}
+          value={effectiveMemo}
           onChange={(e) => setMemo(e.target.value)}
           error={fieldErrors.memo}
+          disabled={Boolean(federationMemo)}
+          hint={
+            federationMemo && resolution
+              ? `Set by ${resolution.domain} and locked while this destination stands — sending without it could lose the funds.`
+              : undefined
+          }
         />
         {error && stage === "form" && <p className="text-sm text-danger">{error}</p>}
         <div>

@@ -43,6 +43,22 @@ export function isValidContractId(contractId: string): boolean {
 }
 
 /**
+ * Check a muxed account address (M-address: an ed25519 key plus a 64-bit
+ * id). Nyx does not send to muxed addresses yet; this exists so callers
+ * can recognise one and explain, instead of truncating it to the base
+ * account — which can deliver funds to the wrong party.
+ */
+export function isValidMuxedAddress(address: string): boolean {
+  const trimmed = address.trim();
+  if (!trimmed.startsWith("M")) return false;
+  try {
+    return StrKey.isValidMed25519PublicKey(trimmed);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Check an asset code: 1-12 alphanumeric characters (the Stellar limit).
  */
 export function isValidAssetCode(code: string): boolean {
