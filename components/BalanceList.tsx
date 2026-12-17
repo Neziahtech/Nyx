@@ -1,10 +1,14 @@
 "use client";
 
+import { useState } from "react";
+
 import { Card, CardTitle } from "./ui/Card";
 import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
 import { compareAmounts, subtractAmounts } from "../lib/stellar/validation";
 import { stellarConfig } from "../lib/stellar/config";
+import { AssetDetail } from "./AssetDetail";
+import type { Balance } from "../lib/stellar/account";
 
 /**
  * Balances dashboard card: XLM and issued assets, with the reserved XLM
@@ -12,6 +16,7 @@ import { stellarConfig } from "../lib/stellar/config";
  */
 export function BalanceList() {
   const { balances, reserve, notFunded, publicKey, status } = useWallet();
+  const [selectedAsset, setSelectedAsset] = useState<Balance | null>(null);
 
   if (notFunded && publicKey) {
     return (
@@ -63,7 +68,7 @@ export function BalanceList() {
                   </span>
                   {!isXlm && <Badge tone="neutral">{b.assetIssuer?.slice(0, 8)}…</Badge>}
                 </div>
-                <div className="text-right">
+                <div className="flex items-center gap-3 text-right">
                   <p
                     className={`text-sm font-medium ${spendablePositive ? "text-ink" : "text-dim"}`}
                   >
@@ -74,6 +79,14 @@ export function BalanceList() {
                       of {b.total} — {reserve.totalReserved} reserved
                     </p>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAsset(b)}
+                    className="text-xs font-medium text-blush-600 hover:text-blush-700"
+                    aria-label={`View ${isXlm ? "XLM" : b.assetCode} asset details`}
+                  >
+                    Details
+                  </button>
                 </div>
               </li>
             );
@@ -86,6 +99,17 @@ export function BalanceList() {
           per trustline ({reserve.subentryCount} sub-entries). Reserved XLM can&apos;t be
           sent but is returned when you remove trustlines.
         </p>
+      )}
+      {selectedAsset && (
+        <AssetDetail
+          assetCode={
+            selectedAsset.assetCode === "native" ? "XLM" : selectedAsset.assetCode
+          }
+          assetIssuer={selectedAsset.assetIssuer}
+          balance={selectedAsset.total}
+          limit={selectedAsset.limit}
+          onClose={() => setSelectedAsset(null)}
+        />
       )}
     </Card>
   );
