@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "../../components/ui/Button";
@@ -30,6 +30,10 @@ export default function StatusPage() {
   const [labelError, setLabelError] = useState<string | null>(null);
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLabelDraft(accountLabel ?? "");
+  }, [accountLabel]);
 
   const checkHorizon = async () => {
     setState("checking");
@@ -104,12 +108,44 @@ export default function StatusPage() {
       {publicKey && (
         <Card>
           <CardTitle>Account nickname</CardTitle>
-          <p className="mb-3 text-sm text-dim">This nickname stays in this browser and is tied to this wallet. Your public address remains the account identity.</p>
-          <form onSubmit={(event) => { event.preventDefault(); try { setAccountLabel(labelDraft); setLabelError(null); } catch (error) { setLabelError(error instanceof Error ? error.message : "Could not save nickname."); } }}>
-            <Input label="Nickname" value={labelDraft} maxLength={32} onChange={(event) => setLabelDraft(event.target.value)} hint="Up to 32 characters. Stored only on this device." error={labelError ?? undefined} />
+          <p className="mb-3 text-sm text-dim">
+            This nickname stays in this browser and is tied to this wallet. Your
+            public address remains the account identity.
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              try {
+                setAccountLabel(labelDraft);
+                setLabelError(null);
+              } catch (error) {
+                setLabelError(
+                  error instanceof Error ? error.message : "Could not save nickname."
+                );
+              }
+            }}
+          >
+            <Input
+              label="Nickname"
+              value={labelDraft}
+              maxLength={32}
+              onChange={(event) => setLabelDraft(event.target.value)}
+              hint="Up to 32 characters. Stored only on this device."
+              error={labelError ?? undefined}
+            />
             <div className="mt-3 flex gap-2">
               <Button type="submit">Save nickname</Button>
-              <Button type="button" variant="secondary" onClick={() => { clearAccountLabel(); setLabelDraft(""); setLabelError(null); }}>Clear</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  clearAccountLabel();
+                  setLabelDraft("");
+                  setLabelError(null);
+                }}
+              >
+                Clear
+              </Button>
             </div>
           </form>
         </Card>

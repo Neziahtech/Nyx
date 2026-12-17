@@ -32,7 +32,11 @@ import {
 } from "../lib/wallet/session";
 import { logoutWallet, walletStored } from "../lib/wallet/wallet";
 import { friendlyErrorMessage } from "../lib/errors";
-import { clearAccountLabel as clearStoredAccountLabel, loadAccountLabel, saveAccountLabel } from "../lib/account-label";
+import {
+  clearAccountLabel as clearStoredAccountLabel,
+  loadAccountLabel,
+  saveAccountLabel,
+} from "../lib/account-label";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -196,17 +200,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     clearStoredAccountLabel();
     clearAccountState();
   }, [clearAccountState]);
-
-  const setAccountLabel = useCallback((label: string) => {
-    const key = keyRef.current;
-    if (!key) return;
-    setAccountLabelState(saveAccountLabel(key, label));
-  }, []);
-
-  const clearAccountLabel = useCallback(() => {
-    clearStoredAccountLabel();
-    setAccountLabelState(null);
-  }, []);
 
   const setAccountLabel = useCallback((label: string) => {
     const key = keyRef.current;
