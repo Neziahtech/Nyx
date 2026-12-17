@@ -298,3 +298,87 @@ go; asset search must only ever call the configured Horizon `/assets`.
 - [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
+
+## 18. Soroban transaction inspector (issue #69)
+
+Automated coverage is `tests/soroban-inspect.test.ts` (fixture XDRs:
+decoding, every risk rule triggering and non-triggering, fee-bump,
+nested auth depth bound, exotic ScVal keys, cannot-review states,
+component rendering). Manual pass:
+
+- [ ] Contracts page → paste a Soroban invocation envelope XDR → call,
+      authorisations, footprint, and fees sections decode; raw XDR
+      view/copy works; there is no sign/approve/submit affordance and no
+      network request in DevTools.
+- [ ] Paste garbage / a classic payment envelope → explicit
+      "Cannot fully decode" state, no partial preview presented as safe.
+- [ ] Auth entry for another account, expired/near-expiry auth, write
+      footprint on a held asset contract, and a fee above threshold each
+      show a plain-language warning with technical detail.
+
+## 19. Submitted-transaction status tracking (issue #74)
+
+Automated coverage is `tests/tx-status.test.ts` (mocked Horizon sequences:
+404→confirmed, failed result codes, timeout/unknown, prune/cap, lock
+stop, history reconciliation). Manual pass on testnet:
+
+- [ ] Send a payment → status shows pending, then confirmed, and the
+      history row is highlighted as tracked/confirmed.
+- [ ] Reload mid-pending → tracking resumes and resolves; resolved items
+      are pruned and storage stays capped (`nyx.tx-status.v1`, no secret).
+- [ ] Force a failure (e.g. recipient without trustline) → failed state
+      with a plain-language reason, not endless pending.
+- [ ] Lock while pending → polling stops; only hash-level status remains.
+- [ ] Nothing ever auto-resubmits: a failed/unknown transaction requires a
+      fresh, user-confirmed send.
+
+## 20. Guided backup verification (issue #29)
+
+Automated coverage is `tests/backup-verification.test.ts` (flag storage,
+create/later checks, component rendering asserting no secret in DOM).
+Manual pass:
+
+- [ ] Create a wallet → after the one-time secret display, verification
+      requires typing the secret from the offline backup (masked, paste
+      disabled by policy so it proves the recorded backup). Wrong entries
+      count toward the attempt limit; exhausting it pauses verification
+      without locking the user out of the new wallet.
+- [ ] Skip → creation completes only after the explicit skip, the header
+      shows "Backup unverified — verify", and Status → Backup
+      verification offers the later-verify path.
+- [ ] Later-verify with the correct backup clears the indicator; the
+      input is cleared on lock/navigation and never appears in
+      localStorage, the DOM after entry, console, or network.
+- [ ] Copy warns against screenshots/photos/cloud notes and states Nyx
+      will never ask for the secret key. Fully keyboard/screen-reader
+      operable (labels, aria-live errors).
+- [ ] Maintainer confirms no new secret-display or secret-handling
+      surface was introduced (later-verify derives the public key from the
+      re-entered secret in memory only).
+
+## 21. Lock-state invariant matrix (issue #21)
+
+Automated coverage is `tests/lock-invariants.test.ts` over the pure
+decision table in `lib/wallet/gate.ts` (mocked fetch counters, no real
+timers/network; failure messages name route + invariant). The matrix was
+verified to catch a deliberately broken gate (locked renders protected
+routes) in a scratch check: 17 tests failed, then passed again after
+reverting. New routes must extend this table and `ROUTE_MATRIX`.
+
+| Route         | Access    | Locked-state expectation                                                                                                            |
+| ------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `/`           | protected | Renders nothing (no balances/history/address/skeletons), redirects to `/unlock` (`/create` if no wallet); no Horizon account fetch. |
+| `/send`       | protected | Renders nothing (no form/balances/address), redirects as above; no fetch.                                                           |
+| `/receive`    | protected | Renders nothing (no address/QR), redirects as above; no fetch.                                                                      |
+| `/streams`    | protected | Renders nothing, redirects as above; no Horizon/RPC account fetch.                                                                  |
+| `/trustlines` | protected | Renders nothing (no trustline balances), redirects as above; no fetch.                                                              |
+| `/contracts`  | protected | Renders nothing, redirects as above; no simulation/RPC fetch while locked.                                                          |
+| `/anchors`    | protected | Renders nothing, redirects as above; no anchor/Horizon fetch while locked.                                                          |
+| `/status`     | protected | Renders nothing, redirects as above; backup verification needs an unlocked session.                                                 |
+| `/create`     | public    | Setup flow only; no existing balances/history; wallet replacement warned explicitly.                                                |
+| `/unlock`     | public    | Unlock form with short stored address only; no balances/history/fetch before unlock.                                                |
+
+Manual spot-checks: direct URL while locked, lock while on page,
+unlock-then-lock in another tab, back/forward and bfcache restore after
+lock, reload while locked, corrupted session state, and a slow Horizon
+response arriving after lock — none may render or fetch sensitive data.

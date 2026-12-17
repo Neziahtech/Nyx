@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
 import { stellarConfig } from "../lib/stellar/config";
+import { clearBackupVerification, loadBackupVerification } from "../lib/wallet/backup";
 
 const TABS = [
   { href: "/", label: "Dashboard" },
@@ -32,8 +33,18 @@ export function Header() {
   const [acknowledged, setAcknowledged] = useState(false);
 
   const isCreate = pathname === "/create" || pathname === "/unlock";
+  const [backupUnverified, setBackupUnverified] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage (external system)
+    setBackupUnverified(
+      walletStatus === "unlocked" &&
+        publicKey !== null &&
+        loadBackupVerification(publicKey)?.status !== "verified"
+    );
+  }, [walletStatus, publicKey, pathname]);
 
   const doLogout = () => {
+    clearBackupVerification();
     logout();
     setConfirmOpen(false);
     setAcknowledged(false);
@@ -69,6 +80,14 @@ export function Header() {
           <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600">
             {stellarConfig.name}
           </span>
+          {backupUnverified && (
+            <Link
+              href="/status#backup"
+              className="rounded-full bg-danger/10 px-2.5 py-0.5 text-xs font-medium text-danger"
+            >
+              Backup unverified — verify
+            </Link>
+          )}
           {publicKey && (
             <div className="flex items-center gap-2">
               <span className="max-w-[10rem] truncate font-mono text-xs text-dim">

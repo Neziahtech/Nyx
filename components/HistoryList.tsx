@@ -9,6 +9,7 @@ import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import { friendlyErrorMessage } from "../lib/errors";
+import { TxStatusList, useTrackedTransactions } from "./TxStatusPanel";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -22,6 +23,9 @@ export function HistoryList() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  // Tracked submissions reconcile against loaded history rows (issue #74).
+  const tracked = useTrackedTransactions(entries);
+  const trackedHashes = new Set(tracked.map((t) => t.hash));
 
   const load = useCallback(
     async (after?: string) => {
@@ -60,12 +64,18 @@ export function HistoryList() {
     <Card>
       <CardTitle>Activity</CardTitle>
       {error && <p className="mb-3 text-sm text-danger">{error}</p>}
+      <TxStatusList entries={tracked} />
       {entries.length === 0 && !loading && !error ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
       ) : (
         <ul className="divide-y divide-blush-200">
           {entries.map((entry) => (
-            <li key={entry.id} className="flex items-center justify-between gap-3 py-3">
+            <li
+              key={entry.id}
+              className={`flex items-center justify-between gap-3 py-3 ${
+                trackedHashes.has(entry.hash) ? "rounded-xl bg-blush-50 px-2" : ""
+              }`}
+            >
               <div className="min-w-0">
                 <p
                   className={`truncate text-sm font-medium ${
@@ -85,6 +95,9 @@ export function HistoryList() {
                 <span className="text-xs text-dim">
                   {new Date(entry.createdAt).toLocaleString()}
                 </span>
+                {trackedHashes.has(entry.hash) && (
+                  <Badge tone="success">tracked · confirmed in history</Badge>
+                )}
                 {!entry.successful ? (
                   <Badge tone="danger">failed</Badge>
                 ) : (

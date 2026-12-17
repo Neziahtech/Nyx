@@ -97,11 +97,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(
     async (key?: string) => {
       const address = key ?? keyRef.current;
-      if (!address) return;
+      // Lock-state invariant (issue #21): never fetch account data while
+      // locked, even if a stale caller asks after lock.
+      if (!address || !isUnlocked()) return;
       setStatus("loading");
       setError(null);
       try {
         const loaded = await loadAccount(address);
+        if (!isUnlocked()) return; // locked mid-flight: discard, render nothing
         setAccount(loaded);
         setBalances(getBalances(loaded));
         setReserve(getReserveInfo(loaded));

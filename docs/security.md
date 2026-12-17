@@ -326,3 +326,27 @@ check. The maintainer approved this exception on PR #180 **for the
 allowlisted `testanchor.stellar.org` origin only**; any future anchor needs
 its own sign-off, and an integration that does not need the postMessage
 callback must use `noopener` instead.
+
+## Soroban inspection, tx tracking, backup verification (issues #69, #74, #29)
+
+- **Transaction inspector (#69):** `lib/soroban/inspect.ts` decodes a
+  pasted envelope locally — no signing, submission, or network call, and
+  no approve affordance. Anything undecodable is an explicit
+  cannot-review state, never a partial pass. Future signing must reuse
+  this review surface and its warnings (foreign/expired auth, write
+  footprint on held asset contracts, fee threshold, unknown host
+  function).
+- **Submitted-transaction tracking (#74):** only hash, submitted-at,
+  type, amount/asset, and counterparty are persisted
+  (`nyx.tx-status.v1`, capped and pruned). Tracking never resubmits,
+  rebuilds, or re-signs; a 404 inside the pending window is pending,
+  then unknown with an explorer link — never success. Polling stops on
+  lock.
+- **Backup verification (#29):** the create flow's existing one-time
+  secret display remains the only secret-display surface. Verification
+  re-entry is masked, paste-disabled, attempt-limited, compared in
+  memory only, and cleared on lock/navigation; only a non-secret
+  verified/unverified flag keyed to the public key is persisted.
+  Later-verify derives the public key from the re-entered secret
+  transiently — maintainer confirmation of this handling is requested
+  before merge, per the issue.
