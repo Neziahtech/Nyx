@@ -18,8 +18,13 @@ you choose, and signs locally.
 - [ ] **Create wallet** shows "Encrypting your wallet…" for a second or
       two, then lands on the dashboard with the address in the header.
 - [ ] The dashboard shows the unfunded empty state with a
-      **Fund this account with Friendbot** link; after clicking it and
-      refreshing, the balance appears (~10,000 XLM).
+      **Fund this account with Friendbot** button. Click it once: it asks
+      Friendbot in-app, waits for the balance, and the balance appears
+      (~10,000 XLM) with no manual reload. Double-clicking does not send
+      a second request.
+- [ ] Click it again on the funded account path (or fund twice): the
+      already-funded message shows, different from the rate-limited and
+      unreachable messages. Locking mid-wait stops the polling.
 - [ ] Check DevTools → Application → localStorage: only `nyx.keystore.v1`
       exists, and its JSON contains no `S…` secret key.
 
