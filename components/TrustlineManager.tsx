@@ -13,14 +13,24 @@ import {
 } from "../lib/stellar/trustlines";
 import { isValidAssetCode, isValidIssuer } from "../lib/stellar/validation";
 import { friendlyErrorMessage } from "../lib/errors";
+import { AssetSearch } from "./AssetSearch";
+import { TrustlineLimitsDashboard } from "./TrustlineLimitsDashboard";
 
 /**
  * Trustlines: list what the account trusts, add a trustline by asset code +
  * issuer, and remove one when its balance is zero.
  */
 export function TrustlineManager() {
-  const { publicKey, account, balances, status, signAndSubmit, friendlyError, refresh } =
-    useWallet();
+  const {
+    publicKey,
+    account,
+    balances,
+    status,
+    signAndSubmit,
+    friendlyError,
+    refresh,
+    fetchedAt,
+  } = useWallet();
 
   const [code, setCode] = useState("");
   const [issuer, setIssuer] = useState("");
@@ -155,6 +165,21 @@ export function TrustlineManager() {
           zero balance.
         </p>
       </Card>
+
+      {account && <TrustlineLimitsDashboard account={account} fetchedAt={fetchedAt} />}
+
+      <AssetSearch
+        onSelect={(selectedCode, selectedIssuer) => {
+          setCode(selectedCode);
+          setIssuer(selectedIssuer);
+          setFieldErrors({});
+        }}
+        // Existing trustlines are "already trusted", NOT user pins:
+        // passing them as pinned would label them "Pinned by you" and
+        // suppress the copycat warning for exactly the issuers the user
+        // most needs to re-check.
+        trustedIssuers={issued.map((b) => b.assetIssuer).filter(Boolean) as string[]}
+      />
 
       <Card>
         <CardTitle>Add a trustline</CardTitle>

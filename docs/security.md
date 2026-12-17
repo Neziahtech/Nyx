@@ -216,3 +216,113 @@ The gate should be re-locked after each upgrade chain completes.
 - Address-book / memo protection against look-alike strkeys.
 - A professional review of `lib/wallet/` before any mainnet use.
 - Optional WebAuthn/passkey wrapping of the keystore password.
+
+## Asset search and anchors (2026-12)
+
+### Asset search threat model (issue #51)
+
+Asset identity is **code+issuer**. A code alone identifies nothing — anyone
+can issue a copycat `USDC` from a fresh account in minutes — so search
+(`lib/stellar/asset-search.ts`, `components/AssetSearch.tsx`) is designed
+around the assumption that most same-code results may be hostile:
+
+- **Copycats and case variants.** Every result is keyed and displayed by
+  code+issuer with the full issuer always visible. Codes are case-sensitive
+  (`USDC` ≠ `usdc`) and are never merged or normalised. When more than one
+  issuer uses the same code (or a case/confusable variant of it), results
+  carry a copycat warning. Selecting a result only arms a confirmation step
+  that names the exact full issuer and requires ticking a checkbox repeating
+  it; a single click can never put an issuer into the trustline flow. That
+  checkbox is a speed bump against misclicks, not proof the user checked —
+  a determined social-engineering victim can still confirm the wrong issuer,
+  which is why the full address, not a truncated form, is what is confirmed.
+- **Pinned vs already trusted.** Only an explicit user pin
+  (`pinnedIssuers`, labelled "Pinned by you") suppresses the copycat warning
+  and ranks first. Issuers the account already has trustlines to are passed
+  separately (`trustedIssuers`, labelled "Already trusted"), rank after real
+  pins, and **keep** their copycat warning: an existing trustline may itself
+  have been added in error, and treating it as a pin would launder exactly
+  the lookalike the user most needs to re-check. Nothing is ever labelled
+  official, verified, or endorsed, and the shipped curated list is empty for
+  the same reason — a hardcoded issuer reads as an endorsement and goes
+  stale into a spoofing risk.
+- **Confusable codes.** Non-ASCII lookalike codes in user input are rejected
+  locally, never converted into the ASCII code they imitate. If a data
+  source returns one anyway (impossible on Stellar, so the source is hostile
+  or broken), it is shown escaped (`USD\u{0421}`), flagged, grouped with the
+  code it imitates for copycat warnings, and cannot be selected.
+- **Secret-key paste.** Secret-shaped input (`S…`, including inside a
+  `CODE:ISSUER` paste) is rejected in the browser before any request, is
+  never echoed into messages, logs, or URLs, and secret-shaped or invalid
+  pinned/trusted entries are dropped rather than sent.
+- **Home domain is self-declared and unverified.** A home domain is whatever
+  the issuer account claims; Nyx does not fetch or verify the domain's
+  `stellar.toml`, so the UI labels it "Self-declared home domain
+  (unverified)" and shows unknown as unknown. Domains containing controls,
+  whitespace, zero-width, or bidi-override characters are **rejected**
+  (shown as unknown), never stripped into a clean-looking domain the issuer
+  did not declare — rewriting `exam\u202eple.com` to `example.com` would
+  manufacture trust. Trustline counts are likewise only a ranking hint:
+  they can be inflated with throwaway accounts, which is why pins outrank
+  counts and counts never suppress warnings.
+- **Where queries go.** Search queries go only to the configured network's
+  Horizon `/assets` endpoint. Fetches use `redirect: "error"`, so a
+  redirecting endpoint fails closed into the outage notice instead of
+  silently sending the query to another origin; pagination links are only
+  followed on the same origin and `/assets` path. Records are re-filtered
+  client-side (a `CODE:ISSUER` query resolves to exactly that asset or
+  not-found, whatever the source returned) and malformed records are
+  dropped. A compromised or lying Horizon can still omit assets or invent
+  plausible ones — the defence is that identity is the full issuer the user
+  confirms, not Horizon's say-so. The searched code/issuer is visible to
+  Horizon (and to network observers of the TLS metadata); nothing
+  account-identifying is sent with a search.
+- **Truncation is surfaced, never silent.** Result caps, page caps, and
+  unsafe pagination links set `truncated` with a user-visible notice.
+  Supplemental direct lookups for pinned/already-trusted issuers run only
+  when the issuer is missing **and** the set is truncated (on an exhaustive
+  search, absence is already the answer), are bounded per search, and both
+  hitting the bound (`priorityLookupsSkipped`) and lookup failures
+  (`priorityLookupFailures`) are counted on the outcome and named in the
+  notice — a priority issuer that could not be checked is never silently
+  presented as absent. Horizon outages degrade to curated-list-only results
+  (empty as shipped) with a visible notice, never to a silent empty list.
+
+### Anchors (SEP-24): allowlist and the scoped noopener exception
+
+SEP-24 anchors come only from a reviewed in-repo allowlist
+(`ANCHOR_ALLOWLIST` in `lib/anchors/sep24.ts`). The single entry is
+Stellar's own test anchor (`testanchor.stellar.org`, SRT only), approved by
+the maintainer on PR #180 as a practice anchor — not a commercial partner —
+enabled only on a testnet config (`anchorsForNetwork`) and labelled in the
+UI as testnet-only with no real cash. On mainnet no anchor is enabled and
+the anchors page shows the honest unconfigured state. Anchors are never
+user-supplied, discovered from a domain the user typed, or fetched from a
+remote list — adding one is a code change with the same review bar as a
+dependency, because an allowlisted anchor receives a SEP-10 signature from
+the user's session and hosts the interactive KYC/deposit flow.
+
+For an allowlisted anchor: interactive URLs must match the allowlisted
+transfer-server origin exactly before anything opens, callbacks must match
+both that origin and the exact popup window Nyx opened, return parameters
+only resume an existing pending record (a crafted link cannot create one),
+and SEP-10 challenges are fully validated before the existing session
+signer signs. Anchor-supplied text is shown as plain, capped text only.
+
+**The `noopener` exception.** The interactive popup deliberately keeps its
+opener — `window.open` is called _without_ `noopener`. This is a known,
+accepted exception, not an oversight: SEP-24 completion is delivered via
+`window.opener.postMessage`, which `noopener` would sever, and
+`window.open(..., "noopener")` returns `null`, indistinguishable from a
+blocked popup, which would break blocked-popup detection and the same-tab
+fallback. The residual risk is the classic reverse-tabnabbing surface: a
+compromised or malicious allowlisted anchor page could try to navigate its
+opener (`window.opener.location`) to a phishing page while the user is
+looking at the popup. Mitigations are the exact-origin allowlist check
+before opening (only a maintainer-reviewed origin ever gets an opener
+relationship), the strict origin + source check on the callback (messages
+from any other window/origin are ignored), and the known-transaction-id
+check. The maintainer approved this exception on PR #180 **for the
+allowlisted `testanchor.stellar.org` origin only**; any future anchor needs
+its own sign-off, and an integration that does not need the postMessage
+callback must use `noopener` instead.

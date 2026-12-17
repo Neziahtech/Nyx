@@ -217,3 +217,84 @@ federated account whose owner can confirm receipt and memo.
 - [ ] Confirm a resolution, wait over a minute on the review screen, then
       confirm → the lookup is re-checked before signing; if the answer
       changed, submission blocks and demands re-confirmation.
+
+## 15. Asset search (issue #51)
+
+Automated coverage is `tests/asset-search.test.ts` (mocked Horizon: ranking,
+copycat grouping, confusables, secret rejection, pagination, truncation,
+priority-lookup gating/failures/skips, home-domain rejection, outage
+fallback, abort). The manual pass below is for the rendered UI, which the
+unit suite does not cover. Use DevTools → Network to confirm where requests
+go; asset search must only ever call the configured Horizon `/assets`.
+
+- [ ] Search a code with copycats (e.g. a popular code on testnet): every
+      result shows the **full** issuer, a copycat warning, trustline count
+      (or "unknown"), and home domain labelled **"Self-declared home domain
+      (unverified)"** — or "Home domain unknown (none self-declared)".
+      Nothing is labelled official/verified anywhere.
+- [ ] An issuer you already have a trustline to is labelled **"Already
+      trusted"** (never "Pinned by you") and **still shows the copycat
+      warning** when other issuers share the code.
+- [ ] Case sensitivity: searching `usdc` and `USDC` are different searches;
+      case variants in results stay distinct rows and are warned about,
+      never merged into the exact-case asset.
+- [ ] `CODE:ISSUER` with the exact issuer resolves to that one asset;
+      the same code with a different (valid) issuer says not-found and
+      names the code/issuer checked; a raw `G…` issuer lists only that
+      issuer's assets.
+- [ ] Paste a secret-shaped string (`S…`, and `USDC:S…`): immediate warning,
+      **no network request** in DevTools, and the secret never appears in
+      the page, console, or any URL.
+- [ ] Paste a code with a lookalike character (e.g. `USD` + Cyrillic `С`):
+      rejected with the lookalike message, not converted to `USDC`, no
+      request sent.
+- [ ] Selecting a result does not fill the add-trustline form: first a
+      confirmation panel naming the exact full issuer appears, **Use this
+      asset** stays disabled until the "I confirm the issuer is exactly…"
+      checkbox is ticked, and only then are code+issuer filled in. Changing
+      the search text clears the selection/confirmation.
+- [ ] Rapid typing / editing mid-search: stale results for the previous
+      query never flash or linger; "Searching…" shows while in flight.
+- [ ] Truncation honesty: search a code with more matches than the cap
+      (or throttle Horizon) → a notice says more matches exist and to paste
+      `CODE:ISSUER`; the list never silently ends. If a pinned/already-
+      trusted issuer could not be checked directly (lookup limit or
+      failure), the notice says so and that one may be missing.
+- [ ] Horizon outage (DevTools offline / block the Horizon host): visible
+      "discovery unavailable" notice with curated-only results (none as
+      shipped) — not a silent empty list and not stale results presented
+      as current.
+- [ ] A result whose declared home domain contains spoofing characters
+      (bidi/zero-width/space — needs a crafted fixture or unit test, see
+      `tests/asset-search.test.ts`) shows the domain as unknown, never a
+      cleaned-up version of it.
+
+## 16. Trustline limits dashboard (issue #53)
+
+- [ ] Headroom = limit − balance − buying liabilities; selling liabilities
+      reduce "Available to send", not headroom. Near-limit (≥90%), full,
+      over-limit, zero-limit (closed), unlimited, and unauthorised /
+      maintain-liabilities-only states read correctly in text (not colour
+      alone), with sort/filter behaving and counts matching the rows.
+- [ ] Freshness label **ticks**: leave the page open untouched — "Updated
+      just now" becomes "Updated 1 minute ago", then keeps counting
+      minutes, without any interaction or refetch.
+- [ ] Lock, log out, or force a refresh error (block Horizon, then
+      refresh): the previous fetch time does not survive — after unlocking
+      again the label reflects only the new fetch, and a failed refresh
+      never leaves stale data labelled fresh.
+
+## 17. Anchors (SEP-24) and E2E harness
+
+- [ ] Anchors page on testnet shows Stellar's practice test anchor
+      labelled testnet-only / no real cash (SRT only), and offers no way
+      to add an anchor by typing a domain; on mainnet it shows the honest
+      unconfigured state. (Adding an anchor is a maintainer-reviewed code
+      change; see docs/security.md, including the deliberate `noopener`
+      exception scoped to the testanchor.stellar.org origin.)
+- [ ] With the practice test anchor: deposit/withdraw launch,
+      leaving-Nyx interstitial, callback tx-id persists across reload,
+      and a callback from a different origin/window is ignored.
+- [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
+      1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
+      change in this PR); suite passes 3× locally with failure artefacts.

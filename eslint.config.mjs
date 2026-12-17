@@ -5,7 +5,7 @@ const eslintConfig = [
   ...nextCoreWebVitals,
   prettier,
   {
-    ignores: [".next/**", "node_modules/**", "coverage/**", "out/**", "build/**"],
+    ignores: [".next/**", "node_modules/**", "coverage/**", "out/**", "build/**", "playwright-report/**", "test-results/**"],
   },
   {
     rules: {

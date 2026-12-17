@@ -277,6 +277,7 @@ export interface HistoryPage {
 /** On-wire shape of a payment operation record (subset Nyx displays). */
 interface PaymentLike {
   id: string;
+  paging_token?: string;
   type_contains?: string;
   transaction_hash: string;
   transaction_successful: boolean;
@@ -352,9 +353,18 @@ export async function fetchHistoryPage(
     }
   )?._links?.next?.href;
   const cursorMatch = nextLink?.match(/cursor=([^&]+)/);
+  // The SDK's collection page strips `_links` (it exposes next()/prev()
+  // instead), so against real Horizon there is no next href to parse.
+  // A full page means there may be older records: resume from the last
+  // record's paging token. A short page is the end of history.
+  const lastPagingToken = (page.records as unknown as PaymentLike[]).at(-1)?.paging_token;
+  const fallbackCursor =
+    page.records.length >= 20 && typeof lastPagingToken === "string"
+      ? lastPagingToken
+      : null;
 
   return {
     entries,
-    nextCursor: cursorMatch ? decodeURIComponent(cursorMatch[1]) : null,
+    nextCursor: cursorMatch ? decodeURIComponent(cursorMatch[1]) : fallbackCursor,
   };
 }

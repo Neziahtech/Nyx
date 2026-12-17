@@ -53,6 +53,7 @@ interface WalletContextValue {
   /** The account has no on-chain record yet (needs funding). */
   notFunded: boolean;
   status: AccountStatus;
+  fetchedAt: number | null;
   /** Plain-language, redacted error for the UI (see lib/errors.ts). */
   error: string | null;
   /** Lock the session now; the gate routes to /unlock. */
@@ -75,6 +76,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [reserve, setReserve] = useState<ReserveInfo | null>(null);
   const [notFunded, setNotFunded] = useState(false);
   const [status, setStatus] = useState<AccountStatus>("loading");
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const keyRef = useRef<string | null>(null);
   // eslint-disable-next-line react-hooks/refs -- mirror of publicKey for use inside callbacks
@@ -104,6 +106,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         setBalances(getBalances(loaded));
         setReserve(getReserveInfo(loaded));
         setNotFunded(false);
+        setFetchedAt(Date.now());
         setStatus("ready");
       } catch (e) {
         if (e instanceof AccountNotFundedError) {
@@ -111,11 +114,15 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           setBalances([]);
           setReserve(null);
           setNotFunded(true);
+          setFetchedAt(null);
           setStatus("ready");
           return;
         }
         console.error(friendlyErrorMessage(e));
         setError(friendlyError(e));
+        // A failed refresh must not leave the previous fetch time
+        // labelling stale data as fresh.
+        setFetchedAt(null);
         setStatus("error");
       }
     },
@@ -128,6 +135,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setReserve(null);
     setNotFunded(false);
     setError(null);
+    // Lock/logout (both route through here) must not leave a fetch time
+    // behind for the next session to inherit as "fresh".
+    setFetchedAt(null);
   }, []);
 
   /**
@@ -193,6 +203,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       reserve,
       notFunded,
       status,
+      fetchedAt,
       error,
       lock,
       logout,
@@ -208,6 +219,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       reserve,
       notFunded,
       status,
+      fetchedAt,
       error,
       lock,
       logout,
