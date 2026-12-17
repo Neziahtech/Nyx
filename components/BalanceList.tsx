@@ -1,19 +1,107 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+
 import { Card, CardTitle } from "./ui/Card";
 import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
 import { compareAmounts, subtractAmounts } from "../lib/stellar/validation";
 import { stellarConfig } from "../lib/stellar/config";
+import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
+import {
+  confirmFriendbotFunding,
+  FRIENDBOT_MESSAGES,
+  requestFriendbotFunding,
+  type FriendbotOutcome,
+} from "../lib/stellar/friendbot";
+
+type FundingState = "idle" | "requesting" | "confirming" | "funded" | "failed";
+
+/** Confirming polls, one per minimum refresh interval, then stops. */
+const MAX_CONFIRM_POLLS = 6;
 
 /**
  * Balances dashboard card: XLM and issued assets, with the reserved XLM
  * explained so users know why spendable is lower than total.
  */
 export function BalanceList() {
-  const { balances, reserve, notFunded, publicKey, status } = useWallet();
+  const { balances, reserve, notFunded, publicKey, status, refresh, walletStatus } =
+    useWallet();
+  const [funding, setFunding] = useState<FundingState>("idle");
+  const [message, setMessage] = useState<string | null>(null);
+  const aliveRef = useRef(true);
+  const busyRef = useRef(false);
+  const runRef = useRef(0);
+  const notFundedRef = useRef(notFunded);
+
+  // Polling stops on unmount and on lock: both flip this off, and every
+  // wait below checks it before refreshing again.
+  useEffect(() => {
+    notFundedRef.current = notFunded;
+  }, [notFunded]);
+
+  useEffect(() => {
+    aliveRef.current = walletStatus === "unlocked";
+    if (walletStatus !== "unlocked") {
+      // Lock resets the funding flow, so unlocking again starts clean
+      // instead of showing a stale waiting or failed state. Bumping the
+      // run number also stops any request still in flight from writing
+      // its result into the next session.
+      runRef.current++;
+      busyRef.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset on lock, an external session change
+      setFunding("idle");
+      setMessage(null);
+    }
+    return () => {
+      aliveRef.current = false;
+    };
+  }, [walletStatus]);
+
+  async function confirmFunded(run: number) {
+    setFunding("confirming");
+    const funded = await confirmFriendbotFunding({
+      refresh,
+      isFunded: () => !notFundedRef.current,
+      isHidden: () => typeof document !== "undefined" && document.hidden,
+      isActive: () => aliveRef.current && runRef.current === run,
+      wait: () => new Promise((resolve) => setTimeout(resolve, MIN_REFRESH_INTERVAL_MS)),
+      maxPolls: MAX_CONFIRM_POLLS,
+    });
+    if (!aliveRef.current || runRef.current !== run) return;
+    if (funded) {
+      setFunding("funded");
+    } else {
+      setFunding("failed");
+      setMessage(
+        "Friendbot answered, but the balance has not shown up yet. " +
+          "Horizon can lag a little. Wait, then try again."
+      );
+    }
+  }
+
+  async function fund() {
+    if (!publicKey || busyRef.current) return; // double-click guard
+    busyRef.current = true;
+    const run = ++runRef.current;
+    setFunding("requesting");
+    setMessage(null);
+    try {
+      const outcome: FriendbotOutcome = await requestFriendbotFunding(publicKey);
+      if (!aliveRef.current || runRef.current !== run) return;
+      setMessage(FRIENDBOT_MESSAGES[outcome]);
+      if (outcome === "funded" || outcome === "already-funded") {
+        await confirmFunded(run);
+      } else {
+        setFunding("failed");
+      }
+    } finally {
+      if (runRef.current === run) busyRef.current = false;
+    }
+  }
 
   if (notFunded && publicKey) {
+    const busy = funding === "requesting" || funding === "confirming";
     return (
       <Card>
         <CardTitle>Balance</CardTitle>
@@ -22,14 +110,31 @@ export function BalanceList() {
           accounts must hold a small starting balance before they can receive anything.
         </p>
         {stellarConfig.friendbotUrl && (
-          <a
-            className="mt-3 inline-block text-sm font-medium text-blush-500 hover:text-blush-600"
-            href={`${stellarConfig.friendbotUrl}?addr=${publicKey}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Fund this account with Friendbot →
-          </a>
+          <>
+            <p className="mt-2 text-sm text-dim">
+              Friendbot is testnet-only play money with no real value. It never appears on
+              mainnet.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void fund()}
+              className="mt-3 text-sm font-medium text-blush-500 hover:text-blush-600 disabled:opacity-50"
+            >
+              {funding === "requesting"
+                ? "Asking Friendbot…"
+                : funding === "confirming"
+                  ? "Waiting for your balance…"
+                  : funding === "failed"
+                    ? "Try Friendbot again"
+                    : "Fund this account with Friendbot"}
+            </button>
+            {message && (
+              <p className="mt-2 text-sm text-dim" role="status">
+                {message}
+              </p>
+            )}
+          </>
         )}
       </Card>
     );
