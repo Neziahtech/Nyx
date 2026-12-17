@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { StrKey } from "@stellar/stellar-sdk";
+import { Asset, Networks, StrKey } from "@stellar/stellar-sdk";
 
 import {
   accruedStroops,
@@ -11,7 +11,10 @@ import {
   parseStreamPayConfig,
   parseStreamReference,
   resolveAsOfLedger,
+  resolveStreamAsset,
   streamPayClaimUrl,
+  validateTokenDecimals,
+  MAX_TOKEN_DECIMALS,
   streamPhase,
   InvalidStreamReferenceError,
   StreamLookupError,
@@ -541,5 +544,146 @@ describe("resolveAsOfLedger", () => {
     expect(() => resolveAsOfLedger({ closeTime: "soon" })).toThrow(StreamLookupError);
     expect(() => resolveAsOfLedger({ closeTime: 0 })).toThrow(StreamLookupError);
     expect(() => resolveAsOfLedger({ closeTime: -5 })).toThrow(StreamLookupError);
+  });
+});
+
+describe("resolveStreamAsset (SAC identity verification)", () => {
+  const passphrase = Networks.TESTNET;
+  const usdcSac = new Asset("USDC", ISSUER).contractId(passphrase);
+
+  it("labels the genuine native SAC as XLM", () => {
+    // XLM_SAC is the well-known testnet vector; derivation must agree.
+    expect(Asset.native().contractId(passphrase)).toBe(XLM_SAC);
+    expect(
+      resolveStreamAsset({
+        tokenContractId: XLM_SAC,
+        symbol: "native",
+        name: "native",
+        decimals: 7,
+        networkPassphrase: passphrase,
+      })
+    ).toEqual({ code: "XLM", issuer: null, contractId: XLM_SAC, decimals: 7 });
+  });
+
+  it("labels the genuine classic-asset SAC with its issuer", () => {
+    expect(
+      resolveStreamAsset({
+        tokenContractId: usdcSac,
+        symbol: "USDC",
+        name: `USDC:${ISSUER}`,
+        decimals: 7,
+        networkPassphrase: passphrase,
+      })
+    ).toEqual({ code: "USDC", issuer: ISSUER, contractId: usdcSac, decimals: 7 });
+  });
+
+  it("a custom token claiming to be native is not XLM", () => {
+    const asset = resolveStreamAsset({
+      tokenContractId: TOKEN_CONTRACT,
+      symbol: "native",
+      name: "native",
+      decimals: 7,
+      networkPassphrase: passphrase,
+    });
+    expect(asset.code).not.toBe("XLM");
+    expect(asset.issuer).toBe(TOKEN_CONTRACT);
+    // And readiness must not wave it through as trustline-free XLM.
+    const view = makeView(makeStream({ asset }), START + 1_800);
+    const readiness = evaluateClaimReadiness({
+      view,
+      connectedAccount: RECIPIENT,
+      balances: [{ assetCode: "native", total: "1.0000000" }],
+    });
+    expect(readiness.ready).toBe(false);
+    expect(readiness.checks.find((c) => c.id === "trustline")?.state).toBe("blocked");
+  });
+
+  it("a custom token claiming USDC:<issuer> does not pass as that asset", () => {
+    const asset = resolveStreamAsset({
+      tokenContractId: TOKEN_CONTRACT,
+      symbol: "USDC",
+      name: `USDC:${ISSUER}`,
+      decimals: 7,
+      networkPassphrase: passphrase,
+    });
+    expect(asset.issuer).toBe(TOKEN_CONTRACT);
+    const view = makeView(makeStream({ asset }), START + 1_800);
+    const readiness = evaluateClaimReadiness({
+      view,
+      connectedAccount: RECIPIENT,
+      // Even holding the real USDC trustline must not satisfy it.
+      balances: [{ assetCode: "USDC", assetIssuer: ISSUER, total: "1.0000000" }],
+    });
+    expect(readiness.ready).toBe(false);
+    const trustline = readiness.checks.find((c) => c.id === "trustline");
+    expect(trustline?.state).toBe("blocked");
+    expect(trustline?.message).toContain(TOKEN_CONTRACT);
+  });
+
+  it("the same SAC id on the wrong passphrase is not verified", () => {
+    const asset = resolveStreamAsset({
+      tokenContractId: XLM_SAC,
+      symbol: "native",
+      name: "native",
+      decimals: 7,
+      networkPassphrase: Networks.PUBLIC,
+    });
+    expect(asset.issuer).toBe(XLM_SAC);
+  });
+
+  it("malformed asset codes in name() fall back instead of throwing", () => {
+    const asset = resolveStreamAsset({
+      tokenContractId: TOKEN_CONTRACT,
+      symbol: "EVIL",
+      name: `NOT A CODE!:${ISSUER}`,
+      decimals: 7,
+      networkPassphrase: passphrase,
+    });
+    expect(asset).toEqual({
+      code: "EVIL",
+      issuer: TOKEN_CONTRACT,
+      contractId: TOKEN_CONTRACT,
+      decimals: 7,
+    });
+  });
+});
+
+describe("validateTokenDecimals", () => {
+  it("accepts sane values", () => {
+    expect(validateTokenDecimals(0)).toBe(0);
+    expect(validateTokenDecimals(7)).toBe(7);
+    expect(validateTokenDecimals(MAX_TOKEN_DECIMALS)).toBe(MAX_TOKEN_DECIMALS);
+    expect(validateTokenDecimals(7n)).toBe(7);
+  });
+
+  it("rejects huge, negative, fractional, and non-numeric values", () => {
+    for (const bad of [
+      MAX_TOKEN_DECIMALS + 1,
+      1_000_000,
+      2 ** 32 - 1,
+      -1,
+      7.5,
+      NaN,
+      "7",
+      null,
+      undefined,
+      10n ** 30n,
+    ]) {
+      expect(() => validateTokenDecimals(bad)).toThrow(StreamLookupError);
+    }
+    expect(() =>
+      resolveStreamAsset({
+        tokenContractId: XLM_SAC,
+        symbol: "native",
+        name: "native",
+        decimals: 1_000_000,
+        networkPassphrase: Networks.TESTNET,
+      })
+    ).toThrow(StreamLookupError);
+  });
+
+  it("formatStroops refuses an absurd scale instead of freezing", () => {
+    expect(() => formatStroops(1n, 1_000_000)).toThrow(RangeError);
+    expect(() => formatStroops(1n, -1)).toThrow(RangeError);
   });
 });

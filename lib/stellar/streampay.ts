@@ -1,5 +1,6 @@
 import {
   Account,
+  Asset,
   Contract,
   Keypair,
   StrKey,
@@ -154,6 +155,14 @@ export class StreamLookupError extends Error {
 /** Largest stream id the contract can hold (u64). */
 export const MAX_STREAM_ID = 18_446_744_073_709_551_615n;
 
+/**
+ * Largest token `decimals` value Nyx will format with. Classic Stellar
+ * assets use 7; 18 leaves generous headroom for contract tokens while
+ * keeping a contract-controlled reply from freezing amount formatting
+ * with an absurd scale.
+ */
+export const MAX_TOKEN_DECIMALS = 18;
+
 /** A parsed stream reference: the id, plus a contract id if one was pasted. */
 export interface StreamReference {
   streamId: bigint;
@@ -252,6 +261,13 @@ export function streamPhase(stream: StreamRecord, asOfSeconds: number): StreamPh
  * approximation and never trimmed, so boundary amounts read exactly.
  */
 export function formatStroops(stroops: bigint, decimals = 7): string {
+  // Decimals come from a contract-controlled RPC reply; an absurd value
+  // must never reach the padding below and freeze formatting.
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > MAX_TOKEN_DECIMALS) {
+    throw new RangeError(
+      `Token decimals must be an integer between 0 and ${MAX_TOKEN_DECIMALS}.`
+    );
+  }
   const negative = stroops < 0n;
   const absolute = negative ? -stroops : stroops;
   const scale = 10n ** BigInt(decimals);
@@ -395,7 +411,19 @@ export function evaluateClaimReadiness(params: {
   }
 
   const { asset } = stream;
-  if (asset.issuer === null) {
+  if (asset.issuer !== null && asset.issuer === asset.contractId) {
+    // Unverified contract token: its symbol/name are contract-controlled
+    // and did not check out as the SAC for a classic asset, so no
+    // trustline can cover it and it must never pass as XLM/USDC/etc.
+    checks.push({
+      id: "trustline",
+      state: "blocked",
+      message:
+        `This stream pays a contract token (${asset.contractId}), not a ` +
+        "verified classic Stellar asset, so Nyx cannot confirm a trustline " +
+        "covers it. Treat the token symbol as unverified.",
+    });
+  } else if (asset.issuer === null) {
     checks.push({
       id: "trustline",
       state: "pass",
@@ -601,7 +629,11 @@ export function createRpcStreamTransport(params: {
 
       const fields = asRecord(raw);
       const tokenContractId = asString(fields.token, "token");
-      const asset = await fetchAssetMetadata(simulate, tokenContractId);
+      const asset = await fetchAssetMetadata(
+        simulate,
+        tokenContractId,
+        params.networkPassphrase
+      );
 
       const latest = await server.getLatestLedger().catch(() => null);
       // No browser-time fallback: without a ledger time the figures have
@@ -672,42 +704,104 @@ type SimulateFn = (
 ) => Promise<xdr.ScVal>;
 
 /**
- * Resolve a token contract to code + issuer. Classic Stellar Asset
- * Contracts report `name()` as `CODE:ISSUER` (or `native` for XLM);
- * anything else is shown by contract id rather than inventing an issuer.
+ * Validate a contract-reported `decimals` value: an integer in
+ * `[0, MAX_TOKEN_DECIMALS]`. Anything else — huge, negative, fractional,
+ * non-numeric — is a malformed reply, never a scale to format with.
+ *
+ * @throws {StreamLookupError} On an out-of-range or non-integer value.
+ */
+export function validateTokenDecimals(raw: unknown): number {
+  const value =
+    typeof raw === "bigint"
+      ? raw <= BigInt(MAX_TOKEN_DECIMALS) && raw >= 0n
+        ? Number(raw)
+        : NaN
+      : typeof raw === "number"
+        ? raw
+        : NaN;
+  if (!Number.isInteger(value) || value < 0 || value > MAX_TOKEN_DECIMALS) {
+    throw new StreamLookupError(
+      "The stream's token reported an invalid decimals value, so its " +
+        "amounts cannot be shown safely."
+    );
+  }
+  return value;
+}
+
+/**
+ * Resolve a token contract to code + issuer, verifying identity instead
+ * of trusting contract-controlled metadata. `name()`/`symbol()` are
+ * whatever the token contract chooses to return, so a custom token can
+ * claim to be `native` or `USDC:<issuer>`; it is only labelled XLM or a
+ * classic asset when its contract id is exactly the deterministic
+ * Stellar Asset Contract id for that asset on this network passphrase.
+ * Anything else falls back to labelling by contract id (`issuer` set to
+ * the contract id), which the trustline check blocks rather than
+ * pretending a same-code trustline covers it.
+ *
+ * @throws {StreamLookupError} On an invalid `decimals` value.
+ */
+export function resolveStreamAsset(params: {
+  tokenContractId: string;
+  symbol: string;
+  name: string;
+  decimals: unknown;
+  networkPassphrase: string;
+}): StreamAsset {
+  const { tokenContractId, symbol, name, networkPassphrase } = params;
+  const decimals = validateTokenDecimals(params.decimals);
+
+  if (tokenContractId === Asset.native().contractId(networkPassphrase)) {
+    return { code: "XLM", issuer: null, contractId: tokenContractId, decimals };
+  }
+  const separator = name.lastIndexOf(":");
+  if (separator > 0) {
+    const code = name.slice(0, separator);
+    const issuer = name.slice(separator + 1);
+    if (isValidAddress(issuer)) {
+      let sacId: string | null = null;
+      try {
+        sacId = new Asset(code, issuer).contractId(networkPassphrase);
+      } catch {
+        sacId = null; // Malformed asset code in name(): not a classic asset.
+      }
+      if (sacId === tokenContractId) {
+        return { code, issuer, contractId: tokenContractId, decimals };
+      }
+    }
+  }
+  // Unverified token: label by symbol + contract id, never as the classic
+  // asset it may be impersonating. A spoofed "native" symbol is not shown
+  // as-is either — it is not XLM.
+  return {
+    code: symbol === "native" ? "token" : symbol,
+    issuer: tokenContractId,
+    contractId: tokenContractId,
+    decimals,
+  };
+}
+
+/**
+ * Fetch token metadata (`symbol`, `decimals`, `name`) and resolve it to a
+ * verified asset identity via {@link resolveStreamAsset}.
  */
 async function fetchAssetMetadata(
   simulate: SimulateFn,
-  tokenContractId: string
+  tokenContractId: string,
+  networkPassphrase: string
 ): Promise<StreamAsset> {
   const [symbolRaw, decimalsRaw, nameRaw] = await Promise.all([
     simulate(tokenContractId, "symbol", []),
     simulate(tokenContractId, "decimals", []),
     simulate(tokenContractId, "name", []).catch(() => null),
   ]);
-  const symbol = String(scValToNative(symbolRaw));
-  const decimals = Number(scValToNative(decimalsRaw));
-  const name = nameRaw ? String(scValToNative(nameRaw)) : "";
-
-  if (name === "native" || symbol === "native") {
-    return { code: "XLM", issuer: null, contractId: tokenContractId, decimals };
-  }
-  const separator = name.lastIndexOf(":");
-  if (separator > 0) {
-    const issuer = name.slice(separator + 1);
-    if (isValidAddress(issuer)) {
-      return {
-        code: name.slice(0, separator),
-        issuer,
-        contractId: tokenContractId,
-        decimals,
-      };
-    }
-  }
-  // Non-classic token (no issuer to show): label by symbol and contract id.
-  // The trustline check will block with the full contract reference rather
-  // than pretending a same-code trustline covers it.
-  return { code: symbol, issuer: tokenContractId, contractId: tokenContractId, decimals };
+  return resolveStreamAsset({
+    tokenContractId,
+    symbol: String(scValToNative(symbolRaw)),
+    name: nameRaw ? String(scValToNative(nameRaw)) : "",
+    decimals: scValToNative(decimalsRaw),
+    networkPassphrase,
+  });
 }
 
 function asRecord(raw: unknown): Record<string, unknown> {

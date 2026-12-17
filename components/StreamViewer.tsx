@@ -146,7 +146,14 @@ export function StreamViewer() {
           label="Stream id"
           placeholder="e.g. 42"
           value={reference}
-          onChange={(e) => setReference(e.target.value)}
+          onChange={(e) => {
+            setReference(e.target.value);
+            // Editing the id invalidates whatever is displayed: the view
+            // and readiness below belong to the previous reference and
+            // must not sit under a different stream id.
+            setView(null);
+            setError(null);
+          }}
           hint="The numeric stream id from StreamPay."
         />
         <Button
@@ -190,7 +197,9 @@ export function StreamViewer() {
               {asset.code}
               {asset.issuer && (
                 <span className="block break-all font-mono text-xs font-normal text-dim">
-                  issuer {asset.issuer}
+                  {asset.issuer === asset.contractId
+                    ? `unverified contract token ${asset.contractId}`
+                    : `issuer ${asset.issuer}`}
                 </span>
               )}
             </Row>
