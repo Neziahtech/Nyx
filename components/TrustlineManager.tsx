@@ -15,6 +15,7 @@ import { isValidAssetCode, isValidIssuer } from "../lib/stellar/validation";
 import { friendlyErrorMessage } from "../lib/errors";
 import { AssetSearch } from "./AssetSearch";
 import { TrustlineLimitsDashboard } from "./TrustlineLimitsDashboard";
+import { AddressFingerprint } from "./AddressFingerprint";
 
 /**
  * Trustlines: list what the account trusts, add a trustline by asset code +
@@ -121,7 +122,13 @@ export function TrustlineManager() {
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-ink">{b.assetCode}</p>
-                    <p className="truncate font-mono text-xs text-dim">{b.assetIssuer}</p>
+                    {b.assetIssuer && (
+                      <AddressFingerprint
+                        address={b.assetIssuer}
+                        compact
+                        className="max-w-[13rem]"
+                      />
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-ink">{b.total}</span>

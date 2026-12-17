@@ -6,6 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { useWallet } from "./WalletProvider";
+import { AddressFingerprint } from "./AddressFingerprint";
 import { stellarConfig, explorerAccountUrl } from "../lib/stellar/config";
 import { BRAND_ROSE, SURFACE_WHITE } from "../lib/theme";
 import { friendlyErrorMessage } from "../lib/errors";
@@ -42,7 +43,7 @@ export function ReceiveCard() {
           level="M"
         />
       </div>
-      <p className="mt-4 break-all font-mono text-xs text-ink">{publicKey}</p>
+      <AddressFingerprint address={publicKey} className="mt-4 text-left" />
       <div className="mt-4 flex justify-center gap-3">
         <Button variant="secondary" onClick={() => void copy()}>
           {copied ? "Copied!" : "Copy address"}
