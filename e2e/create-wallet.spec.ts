@@ -1,5 +1,3 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
 import { expect, test } from "@playwright/test";
 
 import { mockHorizon } from "./fixtures/horizon";
@@ -13,7 +11,7 @@ import { TEST_PASSWORD, shortAddress } from "./helpers/wallet";
  */
 
 test("no stored wallet redirects the dashboard to /create", async ({ page, baseURL }) => {
-  await mockHorizon(page, new URL(baseURL).origin, { account: "unfunded" });
+  await mockHorizon(page, new URL(baseURL!).origin, { account: "unfunded" });
   await page.goto("/");
   await expect(page).toHaveURL(/\/create$/);
   await expect(page.getByRole("heading", { name: "Set up your wallet" })).toBeVisible();
@@ -27,7 +25,7 @@ test("create wallet: backup gate, password rules, encrypted storage", async ({
   page,
   baseURL,
 }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin, {
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin, {
     account: "unfunded",
   });
 
@@ -72,7 +70,7 @@ test("create wallet: backup gate, password rules, encrypted storage", async ({
   await createButton.click();
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByText(shortAddress(publicKey), { exact: true })).toBeVisible();
+  await expect(page.getByText(shortAddress(publicKey!), { exact: true })).toBeVisible();
   await expect(page.getByText(/doesn't exist on the testnet network yet/)).toBeVisible();
 
   // Only the encrypted blob is stored, under the documented key, and its
@@ -103,7 +101,7 @@ test("create wallet: backup gate, password rules, encrypted storage", async ({
 });
 
 test("import with a malformed secret key stores nothing", async ({ page, baseURL }) => {
-  await mockHorizon(page, new URL(baseURL).origin, { account: "unfunded" });
+  await mockHorizon(page, new URL(baseURL!).origin, { account: "unfunded" });
 
   await page.goto("/create");
   await page.getByRole("button", { name: "Import an existing secret key" }).click();

@@ -1,6 +1,4 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   COUNTERPARTY,
@@ -17,7 +15,7 @@ import { createWalletViaUi } from "./helpers/wallet";
  * throwaway transaction never leaves the browser.
  */
 
-async function openSend(page) {
+async function openSend(page: Page) {
   await page.getByRole("link", { name: "Send" }).click();
   await expect(page).toHaveURL(/\/send$/);
   await expect(page.getByRole("heading", { name: "Send on testnet" })).toBeVisible();
@@ -26,7 +24,7 @@ async function openSend(page) {
 }
 
 test("send validation errors block review", async ({ page, baseURL }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin);
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin);
   await createWalletViaUi(page);
   await openSend(page);
 
@@ -73,7 +71,7 @@ test("review shows fee, back keeps the form, confirm submits (mocked)", async ({
   page,
   baseURL,
 }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin, {
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin, {
     submit: "success",
   });
   await createWalletViaUi(page);
@@ -116,7 +114,7 @@ test("Horizon op_no_trust_line is explained, not shown raw", async ({
   page,
   baseURL,
 }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin, {
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin, {
     submit: "no-trustline",
   });
   await createWalletViaUi(page);

@@ -27,9 +27,9 @@ import {
  * id locally so a reload, an abandoned popup, or a blocked popup never
  * loses or duplicates the session.
  *
- * Anchor-agnostic by design: no partner is named in code or fixtures.
- * {@link ANCHOR_ALLOWLIST} ships empty — until a maintainer adds a reviewed
- * anchor, the UI honestly reports that no anchor is configured. Tests and
+ * The only allowlisted entry is Stellar's own test anchor (maintainer-
+ * approved on PR #180; not a commercial partner), enabled only on a
+ * testnet config and labelled in the UI as a practice anchor. Tests and
  * future reviewed entries inject an {@link AnchorConfig} (plus fetch /
  * signer / storage) instead of reaching for globals.
  */
@@ -56,13 +56,46 @@ export interface AnchorConfig extends Sep10AnchorConfig {
   transferServerSep24: string;
   /** Assets this anchor is allowlisted for in Nyx. */
   assets: AnchorAsset[];
+  /** Network this entry may run on; omitted means any configured network. */
+  network?: "testnet" | "mainnet";
+  /** Practice/test anchor: UI must label it testnet-only, no real cash. */
+  practice?: boolean;
 }
 
 /**
- * Reviewed anchors. Empty by default: no anchor is configured until a
- * maintainer reviews and adds one here. Do not add entries from user input.
+ * Reviewed anchors. Do not add entries from user input.
+ *
+ * The single entry is Stellar's test anchor, approved by the maintainer on
+ * PR #180 (values verified against
+ * https://testanchor.stellar.org/.well-known/stellar.toml). SRT only, and
+ * only on a testnet config — see {@link anchorsForNetwork}.
  */
-export const ANCHOR_ALLOWLIST: readonly AnchorConfig[] = [];
+export const ANCHOR_ALLOWLIST: readonly AnchorConfig[] = [
+  {
+    id: "sdf-test-anchor",
+    name: "Stellar Test Anchor (practice)",
+    homeDomain: "testanchor.stellar.org",
+    webAuthEndpoint: "https://testanchor.stellar.org/auth",
+    signingKey: "GCHLHDBOKG2JWMJQBTLSL5XG6NO7ESXI2TAQKZXCXWXB5WI2X6W233PR",
+    transferServerSep24: "https://testanchor.stellar.org/sep24",
+    assets: [
+      {
+        code: "SRT",
+        issuer: "GCDNJUBQSX7AJWLJACMJ7I4BC3Z47BQUTMHEICZLE6MU4KQBRYG5JY6B",
+      },
+    ],
+    network: "testnet",
+    practice: true,
+  },
+];
+
+/** Allowlisted anchors enabled on `network` (entries may pin a network). */
+export function anchorsForNetwork(
+  network: "testnet" | "mainnet",
+  anchors: readonly AnchorConfig[] = ANCHOR_ALLOWLIST
+): AnchorConfig[] {
+  return anchors.filter((a) => a.network === undefined || a.network === network);
+}
 
 /** SEP-24 failure with a message that is safe to render as text. */
 export class AnchorError extends Error {
@@ -897,8 +930,8 @@ export type LaunchResult = { mode: "popup"; window: Window } | { mode: "redirect
  * blocked (null or immediately closed), fall back to a same-tab redirect —
  * the pending record is already persisted, so returning to Nyx resumes it.
  *
- * SECURITY EXCEPTION — popup without `noopener`, pending maintainer
- * sign-off: see the explicit comment at the `window.open` call below. Do
+ * SECURITY EXCEPTION — popup without `noopener`, maintainer-approved
+ * for the allowlisted testanchor.stellar.org origin only (PR #180): see the explicit comment at the `window.open` call below. Do
  * not copy this pattern elsewhere; every other external open in Nyx should
  * use `noopener`/`noreferrer`.
  */
@@ -912,7 +945,8 @@ export function launchInteractiveUrl(
     deps.openWindow ??
     ((target: string) => {
       if (typeof window === "undefined") return null;
-      // SECURITY EXCEPTION (pending maintainer sign-off): this popup is
+      // SECURITY EXCEPTION (maintainer-approved for this anchor only,
+      // PR #180): this popup is
       // opened WITHOUT `noopener`/`noreferrer`, deliberately. SEP-24
       // completion is delivered by the anchor page calling
       // `window.opener.postMessage(...)`; `noopener` severs `window.opener`
@@ -933,9 +967,11 @@ export function launchInteractiveUrl(
       //   3. A callback is honoured only if its transaction id matches the
       //      active session or a still-pending record for this anchor
       //      (shouldAcceptAnchorCallback); everything else is ignored.
-      // If a maintainer does not sign this off, the fallback is same-tab
-      // redirect for every launch (the `navigate` path below), losing the
-      // postMessage callback but keeping return-param/status recovery.
+      // This approval is scoped to the allowlisted testanchor.stellar.org
+      // origin; any future anchor needs its own sign-off, otherwise the
+      // fallback is same-tab redirect for every launch (the `navigate`
+      // path below), losing the postMessage callback but keeping
+      // return-param/status recovery.
       return window.open(target, "nyx-anchor", "popup,width=520,height=760");
     });
   const navigate =

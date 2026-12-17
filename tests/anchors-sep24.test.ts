@@ -16,6 +16,8 @@ import {
 } from "../lib/anchors/auth";
 import {
   ANCHOR_ALLOWLIST,
+  anchorsForNetwork,
+  validateAnchorConfig,
   AnchorError,
   PENDING_RECORD_MAX_AGE_MS,
   PENDING_STORAGE_KEY,
@@ -136,8 +138,29 @@ const signAsClient = (xdr: string): string => {
 };
 
 describe("allowlist default", () => {
-  it("ships empty: no anchor is configured or named by default", () => {
-    expect(ANCHOR_ALLOWLIST).toEqual([]);
+  it("contains only the maintainer-approved SDF practice test anchor", () => {
+    expect(ANCHOR_ALLOWLIST).toHaveLength(1);
+    const [anchor] = ANCHOR_ALLOWLIST;
+    expect(anchor.homeDomain).toBe("testanchor.stellar.org");
+    expect(anchor.webAuthEndpoint).toBe("https://testanchor.stellar.org/auth");
+    expect(anchor.transferServerSep24).toBe("https://testanchor.stellar.org/sep24");
+    expect(anchor.signingKey).toBe(
+      "GCHLHDBOKG2JWMJQBTLSL5XG6NO7ESXI2TAQKZXCXWXB5WI2X6W233PR"
+    );
+    expect(anchor.assets).toEqual([
+      {
+        code: "SRT",
+        issuer: "GCDNJUBQSX7AJWLJACMJ7I4BC3Z47BQUTMHEICZLE6MU4KQBRYG5JY6B",
+      },
+    ]);
+    expect(anchor.network).toBe("testnet");
+    expect(anchor.practice).toBe(true);
+    expect(() => validateAnchorConfig(anchor)).not.toThrow();
+  });
+
+  it("enables the practice anchor on testnet only, never mainnet", () => {
+    expect(anchorsForNetwork("testnet")).toHaveLength(1);
+    expect(anchorsForNetwork("mainnet")).toEqual([]);
   });
 });
 

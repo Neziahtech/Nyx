@@ -1,5 +1,3 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
 import { expect, test } from "@playwright/test";
 
 import { mockHorizon } from "./fixtures/horizon";
@@ -14,7 +12,7 @@ test("lock routes to /unlock; wrong password is generic; correct unlocks", async
   page,
   baseURL,
 }) => {
-  await mockHorizon(page, new URL(baseURL).origin);
+  await mockHorizon(page, new URL(baseURL!).origin);
   const publicKey = await createWalletViaUi(page);
 
   await page.getByRole("button", { name: "Lock", exact: true }).click();
@@ -47,7 +45,7 @@ test("lock routes to /unlock; wrong password is generic; correct unlocks", async
 });
 
 test("reload locks the wallet again (key is memory-only)", async ({ page, baseURL }) => {
-  await mockHorizon(page, new URL(baseURL).origin);
+  await mockHorizon(page, new URL(baseURL!).origin);
   await createWalletViaUi(page);
 
   await page.reload();
@@ -62,7 +60,7 @@ test("auto-lock after 5 idle minutes routes to /unlock", async ({ page, baseURL 
   // inactivity setTimeout (lib/wallet/session.ts) is driven by
   // fastForward instead of a real 5-minute wait. No fixed sleeps.
   await page.clock.install({ time: new Date("2026-01-03T10:00:00Z") });
-  await mockHorizon(page, new URL(baseURL).origin);
+  await mockHorizon(page, new URL(baseURL!).origin);
   await createWalletViaUi(page);
   await expect(page.getByText("No transactions yet on this account.")).toBeVisible();
 

@@ -1,6 +1,4 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   COUNTERPARTY,
@@ -24,21 +22,21 @@ import { createWalletViaUi } from "./helpers/wallet";
  * under Playwright strict mode.
  */
 
-function cardSection(page, heading) {
+function cardSection(page: Page, heading: string) {
   return page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: heading, exact: true }) });
 }
 
-function existingTrustlines(page) {
+function existingTrustlines(page: Page) {
   return cardSection(page, "Existing trustlines");
 }
 
-function addTrustlineCard(page) {
+function addTrustlineCard(page: Page) {
   return cardSection(page, "Add a trustline");
 }
 
-async function openTrustlines(page) {
+async function openTrustlines(page: Page) {
   await page.getByRole("link", { name: "Trustlines", exact: true }).click();
   await expect(page).toHaveURL(/\/trustlines$/);
   await expect(
@@ -50,7 +48,7 @@ test("existing trustline lists code, full issuer, and balance", async ({
   page,
   baseURL,
 }) => {
-  await mockHorizon(page, new URL(baseURL).origin, { account: "funded" });
+  await mockHorizon(page, new URL(baseURL!).origin, { account: "funded" });
   await createWalletViaUi(page);
   await openTrustlines(page);
 
@@ -67,7 +65,7 @@ test("existing trustline lists code, full issuer, and balance", async ({
 });
 
 test("no trustlines shows the empty state", async ({ page, baseURL }) => {
-  await mockHorizon(page, new URL(baseURL).origin, {
+  await mockHorizon(page, new URL(baseURL!).origin, {
     account: "native-only",
   });
   await createWalletViaUi(page);
@@ -81,7 +79,7 @@ test("no trustlines shows the empty state", async ({ page, baseURL }) => {
 });
 
 test("add trustline validation, then mocked success", async ({ page, baseURL }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin, {
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin, {
     account: "native-only",
     submit: "success",
   });
@@ -126,7 +124,7 @@ test("zero-balance trustline can be removed after confirmation", async ({
   page,
   baseURL,
 }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin, {
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin, {
     account: "zero-trustline",
     submit: "success",
   });

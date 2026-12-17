@@ -1,32 +1,13 @@
 # Playwright E2E harness for core wallet flows
 
-Status: **harness delivered, maintainer approval gate still closed**
-(issue #81).
-
-## The approval gate (blocker)
-
-Adding Playwright means a new devDependency and, eventually, a CI workflow
-change. Both are maintainer-only, and no maintainer approval for either is
-recorded on issue #81 (the comments are the contributor application and the
-Wave assignment notice). Per the issue scope, this change therefore delivers
-the harness design, specs, fixtures, config, and this document **without**
-touching `package.json`, `package-lock.json`, or `.github/workflows/`.
-
-Consequences until a maintainer approves:
-
-- The specs import `@playwright/test`, which is not installed, so the suite
-  cannot be executed yet. It has **not** been run; see "First approved run"
-  below for what to verify when it is.
-- `playwright.config.ts` is a plain-object export with no package import, so
-  the config itself is valid the moment the package lands (it can optionally
-  switch to `defineConfig`/`devices` then).
-- Each file under `e2e/` starts with `// @ts-nocheck`, because the repo
-  `tsconfig.json` includes `**/*.ts` and the missing package would otherwise
-  break `npm run typecheck` for everyone. Removing those lines is part of
-  the approval checklist below. The unit suite is unaffected either way:
-  `vitest.config.ts` only includes `tests/**/*.test.ts`.
-- No keystore/session/signing/tx-building code was modified to make specs
-  pass, and no `data-testid` hooks were added to components.
+Status: **approved and installed** (issue #81). The maintainer approved
+`@playwright/test` **1.66.0** as an exact-pinned devDependency on PR #180,
+Chromium only, with no CI workflow change in that PR (the CI route is a
+maintainer step after merge). The `// @ts-nocheck` headers are removed and
+`npm run typecheck` covers `e2e/`; `test-results/` and
+`playwright-report/` are gitignored. Run locally with `npm run test:e2e`
+(after `npx playwright install chromium`); failure artefacts land in
+`test-results/` with the HTML report in `playwright-report/`.
 
 ## What is covered
 
@@ -135,41 +116,20 @@ npx playwright show-report
 npx playwright show-trace test-results/<spec>/trace.zip
 ```
 
-`test-results/` and `playwright-report/` should be added to `.gitignore`
-in the approval PR (not done here to keep this change inside its file
-scope).
+`test-results/` and `playwright-report/` are in `.gitignore`.
 
-## Approval checklist for maintainers
-
-When approval is recorded on #81:
-
-1. `npm install --save-dev --save-exact @playwright/test` (repo pins exact
-   versions), then `npx playwright install chromium` locally
-   (`--with-deps` on Linux CI). Browser download size in CI is the known
-   cost; cache `~/.cache/ms-playwright` keyed on the lockfile if desired.
-2. Remove the `// @ts-nocheck` header from every file under `e2e/` and fix
-   any type errors that surfaces; optionally convert
-   `playwright.config.ts` to `defineConfig`/`devices["Desktop Chrome"]`.
-3. Add scripts, e.g. `"test:e2e": "playwright test"` and
-   `"test:e2e:report": "playwright show-report"`.
-4. Add `test-results/` and `playwright-report/` to `.gitignore`.
-5. Only with separate CI approval: add a workflow job that installs
-   Chromium, runs the suite, and uploads `playwright-report/` +
-   `test-results/` as artefacts on failure.
-6. Link the run instructions from `docs/testing-checklist.md` or
-   `CONTRIBUTING.md` (left untouched here to stay in scope).
-
-## Local run (after approval and install)
+## Local run
 
 ```bash
 npm ci
 npx playwright install chromium
-npx playwright test            # starts `npm run dev` on 127.0.0.1:3000
+npm run test:e2e              # builds + starts prod server on 127.0.0.1:3000
 npx playwright test e2e/send.spec.ts
-npx playwright test --repeat-each=3   # flake check
+npx playwright test --repeat-each=3   # flake check (acceptance: 3x green)
+npm run test:e2e:report
 ```
 
-The config's `webServer` starts the dev server with
+The config's `webServer` builds and starts the production server with
 `NEXT_PUBLIC_STELLAR_NETWORK=testnet` (required at startup by `lib/env.ts`)
 and reuses an already-running server outside CI. To run against an
 already-running app instead (e.g. a preview URL), set
@@ -179,25 +139,11 @@ traffic is still mocked, so the target must be a testnet build.
 Offline check: with the dev server up, the suite should pass with external
 network disabled; the fixture layer aborts anything non-localhost anyway.
 
-## First approved run — verify these
+CI is intentionally not wired in PR #180: the maintainer will add the CI
+route after merge if the local 3x runs are clean (install Chromium, cache
+`~/.cache/ms-playwright` keyed on the lockfile, upload `playwright-report/`
 
-Because the suite could not be executed pre-approval, treat the first run
-as verification, not a formality:
-
-1. All specs pass 3× consecutively (`--repeat-each=3` or three full runs).
-2. The fake-clock auto-lock spec: `page.clock` interaction with Next dev
-   client timers and the PBKDF2 create flow.
-3. The clipboard assertions in `receive.spec.ts` under headless Chromium
-   permissions.
-4. Intentionally break a flow (e.g. change a heading) and confirm a trace
-   and screenshot land in `test-results/` and open with `show-trace`.
-5. `npm run lint`, `npm run typecheck` (after removing `@ts-nocheck`),
-   `npm test`, and `npm run build` still pass; run Prettier over `e2e/`,
-   `playwright.config.ts`, and this file.
-6. The trustlines spec's section-scoped locators: confirm each card
-   `<section>` filter resolves to exactly one section and the exact-label
-   lookups (`Asset code`, `Issuer address`) hit the add form, not the
-   asset-search card.
+- `test-results/` as artefacts on failure).
 
 ## Extending the suite
 

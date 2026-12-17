@@ -1,5 +1,3 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
 import { expect, test } from "@playwright/test";
 
 import { mockHorizon } from "./fixtures/horizon";
@@ -22,7 +20,7 @@ test("receive shows the wallet address, QR, and copy works", async ({
   page,
   baseURL,
 }) => {
-  await mockHorizon(page, new URL(baseURL).origin);
+  await mockHorizon(page, new URL(baseURL!).origin);
   const publicKey = await createWalletViaUi(page);
 
   await page.getByRole("link", { name: "Receive" }).click();

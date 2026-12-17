@@ -288,19 +288,19 @@ around the assumption that most same-code results may be hostile:
   presented as absent. Horizon outages degrade to curated-list-only results
   (empty as shipped) with a visible notice, never to a silent empty list.
 
-### Anchors (SEP-24): allowlist, noopener exception, pending approval
+### Anchors (SEP-24): allowlist and the scoped noopener exception
 
 SEP-24 anchors come only from a reviewed in-repo allowlist
-(`ANCHOR_ALLOWLIST` in `lib/anchors/sep24.ts`). **The allowlist ships empty,
-pending maintainer approval of a specific anchor**: until a maintainer
-reviews and merges an entry (transfer-server origin, assets, and signing
-key), the anchors page shows an honest unconfigured state and no anchor
-flow can start. Anchors are never user-supplied, discovered from a domain
-the user typed, or fetched from a remote list — adding one is a code change
-with the same review bar as a dependency, because an allowlisted anchor
-receives a SEP-10 signature from the user's session and hosts the
-interactive KYC/deposit flow. An empty allowlist is therefore a deliberate
-inert state, not a missing feature to work around.
+(`ANCHOR_ALLOWLIST` in `lib/anchors/sep24.ts`). The single entry is
+Stellar's own test anchor (`testanchor.stellar.org`, SRT only), approved by
+the maintainer on PR #180 as a practice anchor — not a commercial partner —
+enabled only on a testnet config (`anchorsForNetwork`) and labelled in the
+UI as testnet-only with no real cash. On mainnet no anchor is enabled and
+the anchors page shows the honest unconfigured state. Anchors are never
+user-supplied, discovered from a domain the user typed, or fetched from a
+remote list — adding one is a code change with the same review bar as a
+dependency, because an allowlisted anchor receives a SEP-10 signature from
+the user's session and hosts the interactive KYC/deposit flow.
 
 For an allowlisted anchor: interactive URLs must match the allowlisted
 transfer-server origin exactly before anything opens, callbacks must match
@@ -321,8 +321,8 @@ opener (`window.opener.location`) to a phishing page while the user is
 looking at the popup. Mitigations are the exact-origin allowlist check
 before opening (only a maintainer-reviewed origin ever gets an opener
 relationship), the strict origin + source check on the callback (messages
-from any other window/origin are ignored), and the empty-by-default
-allowlist (today, no origin gets this relationship at all). This exception
-must be re-reviewed before the first anchor is allowlisted, and any future
-anchor integration that does not need the postMessage callback must use
-`noopener` instead.
+from any other window/origin are ignored), and the known-transaction-id
+check. The maintainer approved this exception on PR #180 **for the
+allowlisted `testanchor.stellar.org` origin only**; any future anchor needs
+its own sign-off, and an integration that does not need the postMessage
+callback must use `noopener` instead.

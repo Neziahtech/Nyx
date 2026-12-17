@@ -1,13 +1,12 @@
+import { defineConfig } from "@playwright/test";
+
 /**
  * Playwright configuration for the Nyx core-wallet E2E harness (issue #81).
  *
- * APPROVAL GATE: `@playwright/test` is intentionally NOT a devDependency yet.
- * Adding it (and any CI workflow) is maintainer-only, and no maintainer
- * approval is recorded on #81, so this file must not import the package.
- * It is a plain object export, which Playwright accepts as a config; once a
- * maintainer approves and installs `@playwright/test`, this can optionally
- * switch to `defineConfig`/`devices` from the package for typed config.
- * See docs/e2e-playwright.md for the full gate and local-run steps.
+ * `@playwright/test` 1.66.0 is an exact-pinned devDependency, maintainer-
+ * approved on PR #180 (Chromium only; no CI workflow change in that PR —
+ * the CI route is a maintainer step after merge). See
+ * docs/e2e-playwright.md.
  *
  * The default run is fully offline apart from localhost: every spec routes
  * Horizon (and any other external origin) through deterministic fixtures in
@@ -22,7 +21,7 @@
 const externalBaseUrl = process.env.PLAYWRIGHT_BASE_URL;
 const baseURL = externalBaseUrl ?? "http://127.0.0.1:3000";
 
-const config = {
+const config = defineConfig({
   testDir: "./e2e",
   // Wallet creation/unlock runs 600k PBKDF2 iterations in the browser, so
   // give each spec generous-but-bounded time instead of fixed sleeps.
@@ -36,7 +35,7 @@ const config = {
   // One CI retry surfaces flake in the report without hiding it locally;
   // a spec that needs the retry is a bug to fix, not a pass to accept.
   retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 2 : undefined,
+  workers: 2,
   reporter: [["list"], ["html", { open: "never" }]],
   outputDir: "test-results",
   use: {
@@ -55,9 +54,7 @@ const config = {
   },
   projects: [
     {
-      // Chromium only for now (issue #81 scope). `browserName` is used
-      // instead of `devices["Desktop Chrome"]` because that helper lives
-      // in the not-yet-approved @playwright/test package.
+      // Chromium only (issue #81 scope, maintainer-approved).
       name: "chromium",
       use: { browserName: "chromium" },
     },
@@ -66,15 +63,17 @@ const config = {
     ? undefined
     : {
         // NEXT_PUBLIC_STELLAR_NETWORK is required at startup (lib/env.ts)
-        // and is inlined by Next, so it must be set before `next dev`.
-        // testnet keeps Friendbot/explorer links in their testnet shape;
-        // the traffic itself is mocked, so nothing leaves localhost.
+        // and is inlined by Next, so it must be set before the build.
+        // A production server (not `next dev`) keeps runs deterministic:
+        // no dev overlay, no on-demand route compilation racing clicks
+        // before hydration. Traffic itself is mocked, so nothing leaves
+        // localhost.
         command:
-          "NEXT_PUBLIC_STELLAR_NETWORK=testnet npm run dev -- --hostname 127.0.0.1 --port 3000",
+          "NEXT_PUBLIC_STELLAR_NETWORK=testnet npm run build && NEXT_PUBLIC_STELLAR_NETWORK=testnet npm run start -- --hostname 127.0.0.1 --port 3000",
         url: baseURL,
         reuseExistingServer: !process.env.CI,
-        timeout: 120_000,
+        timeout: 240_000,
       },
-};
+});
 
 export default config;

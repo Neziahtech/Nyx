@@ -286,15 +286,15 @@ go; asset search must only ever call the configured Horizon `/assets`.
 
 ## 17. Anchors (SEP-24) and E2E harness
 
-- [ ] Anchors page with the shipped **empty allowlist** shows the honest
-      unconfigured state and offers no way to add an anchor by typing a
-      domain. (Adding an anchor is a maintainer-reviewed code change;
-      see docs/security.md, including the deliberate `noopener`
-      exception for the SEP-24 popup and its re-review requirement
-      before the first anchor is allowlisted.)
-- [ ] With a maintainer-reviewed test anchor: deposit/withdraw launch,
+- [ ] Anchors page on testnet shows Stellar's practice test anchor
+      labelled testnet-only / no real cash (SRT only), and offers no way
+      to add an anchor by typing a domain; on mainnet it shows the honest
+      unconfigured state. (Adding an anchor is a maintainer-reviewed code
+      change; see docs/security.md, including the deliberate `noopener`
+      exception scoped to the testanchor.stellar.org origin.)
+- [ ] With the practice test anchor: deposit/withdraw launch,
       leaving-Nyx interstitial, callback tx-id persists across reload,
       and a callback from a different origin/window is ignored.
-- [ ] Playwright harness: see docs/e2e-playwright.md — specs/config/docs are
-      delivered, but the devDependency and CI workflow await maintainer
-      approval (#81 gate); do not install until approved.
+- [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
+      1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
+      change in this PR); suite passes 3× locally with failure artefacts.

@@ -327,6 +327,27 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
     expect(page.nextCursor).toBe("abc123");
   });
 
+  it("falls back to the last paging token when the SDK strips _links", async () => {
+    // Real SDK collection pages expose records + next()/prev(), no _links.
+    const fullPage = {
+      records: Array.from({ length: 20 }, (_, i) => ({
+        id: String(i + 1),
+        paging_token: `tok-${i + 1}`,
+        type_contains: "payment",
+        transaction_hash: `HASH${i + 1}`,
+        transaction_successful: true,
+        created_at: "2026-01-01T00:00:00Z",
+        from: SOURCE,
+        to: DEST,
+        asset_type: "native",
+        amount: "1.0000000",
+      })),
+    };
+    mockCall.mockResolvedValue(fullPage);
+    const page = await fetchHistoryPage(SOURCE);
+    expect(page.nextCursor).toBe("tok-20");
+  });
+
   it("passes a cursor through when loading older pages", async () => {
     mockCall.mockResolvedValue({ records: [], _links: {} });
     const page = await fetchHistoryPage(SOURCE, "cur-999");

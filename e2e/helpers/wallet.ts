@@ -1,5 +1,3 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
 import { expect, type Page } from "@playwright/test";
 
 /**

@@ -1,7 +1,3 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate); until then the package is not
-// present for the repo typecheck, which includes **/*.ts. See
-// docs/e2e-playwright.md.
 import type { Page, Route } from "@playwright/test";
 
 /**
@@ -115,6 +111,7 @@ function accountFixture(accountId: string, trustline: "none" | "funded" | "zero"
     balances,
     signers: [{ weight: 1, key: accountId, type: "ed25519_public_key" }],
     data: {},
+    data_attr: {},
     num_sponsoring: 0,
     num_sponsored: 0,
     paging_token: accountId,
@@ -192,6 +189,186 @@ function historyFixture(accountId: string, cursor: string | null) {
           from: COUNTERPARTY,
           to: accountId,
           amount: "2.5000000",
+        }),
+        paymentRecord({
+          id: "1100",
+          paging_token: "filler-0",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
+          created_at: "2026-01-01T00:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1101",
+          paging_token: "filler-1",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb1",
+          created_at: "2026-01-01T01:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1102",
+          paging_token: "filler-2",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2",
+          created_at: "2026-01-01T02:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1103",
+          paging_token: "filler-3",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb3",
+          created_at: "2026-01-01T03:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1104",
+          paging_token: "filler-4",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb4",
+          created_at: "2026-01-01T04:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1105",
+          paging_token: "filler-5",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb5",
+          created_at: "2026-01-01T05:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1106",
+          paging_token: "filler-6",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb6",
+          created_at: "2026-01-01T06:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1107",
+          paging_token: "filler-7",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb7",
+          created_at: "2026-01-01T07:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1108",
+          paging_token: "filler-8",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb8",
+          created_at: "2026-01-01T08:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1109",
+          paging_token: "filler-9",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb9",
+          created_at: "2026-01-01T09:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1110",
+          paging_token: "filler-10",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0",
+          created_at: "2026-01-01T00:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1111",
+          paging_token: "filler-11",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb1",
+          created_at: "2026-01-01T01:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1112",
+          paging_token: "filler-12",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2",
+          created_at: "2026-01-01T02:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1113",
+          paging_token: "filler-13",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb3",
+          created_at: "2026-01-01T03:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1114",
+          paging_token: "filler-14",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb4",
+          created_at: "2026-01-01T04:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1115",
+          paging_token: "filler-15",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb5",
+          created_at: "2026-01-01T05:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1116",
+          paging_token: "filler-16",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb6",
+          created_at: "2026-01-01T06:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
+        }),
+        paymentRecord({
+          id: "1117",
+          paging_token: "e2e-page-2",
+          transaction_hash:
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb7",
+          created_at: "2026-01-01T07:00:00Z",
+          from: COUNTERPARTY,
+          to: accountId,
+          amount: "0.1000000",
         }),
       ],
     },

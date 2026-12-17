@@ -8,9 +8,10 @@ import { Card, CardTitle } from "./ui/Card";
 import { Input } from "./ui/Input";
 import { useWallet } from "./WalletProvider";
 import { friendlyErrorMessage } from "../lib/errors";
+import { stellarConfig } from "../lib/stellar/config";
 import { isValidAmount, isValidMemo } from "../lib/stellar/validation";
 import {
-  ANCHOR_ALLOWLIST,
+  anchorsForNetwork,
   Sep24Client,
   assertAmountWithinInfo,
   dismissPendingRecord,
@@ -33,9 +34,8 @@ import {
 /**
  * SEP-24 anchor deposit/withdraw UI (issue #57).
  *
- * Honest by default: {@link ANCHOR_ALLOWLIST} ships empty, so until a
- * maintainer adds a reviewed anchor this screen says no anchor is
- * configured instead of pretending a partner exists. With an allowlisted
+ * The only allowlisted anchor is Stellar's practice test anchor, enabled
+ * only on a testnet config and labelled as such (no real cash). With an allowlisted
  * anchor it runs form -> trustline pre-check -> SEP-10 + interactive
  * session -> "you are leaving Nyx" interstitial -> popup (same-tab redirect
  * if blocked) -> strict postMessage callback, with the transaction id
@@ -43,7 +43,7 @@ import {
  */
 
 export interface AnchorFlowProps {
-  /** Allowlisted anchors; defaults to the (currently empty) allowlist. */
+  /** Allowlisted anchors; defaults to those enabled on this network. */
   anchors?: readonly AnchorConfig[];
   /** Injected fetch/signer/storage for tests; defaults are the browser's. */
   deps?: Sep24Deps;
@@ -53,7 +53,7 @@ export interface AnchorFlowProps {
 type Stage = "form" | "starting" | "leaving" | "waiting" | "returned";
 
 export function AnchorFlow({
-  anchors = ANCHOR_ALLOWLIST,
+  anchors = anchorsForNetwork(stellarConfig.name),
   deps,
   launchDeps,
 }: AnchorFlowProps) {
@@ -353,9 +353,9 @@ export function AnchorFlow({
           <p className="text-sm text-ink">No anchor is configured in Nyx yet.</p>
           <p className="mt-2 text-sm text-dim">
             Anchor deposit and withdrawal (SEP-24) is implemented, but Nyx only talks to
-            anchors on a reviewed allowlist, and that list is currently empty. Until a
-            maintainer reviews and adds an anchor, there is nothing to launch here — Nyx
-            will not send you to an unreviewed third party with your account details.
+            anchors on a reviewed allowlist, and no anchor is enabled on this network (the
+            practice test anchor runs on testnet only). Nyx will not send you to an
+            unreviewed third party with your account details.
           </p>
           <p className="mt-3 text-sm text-dim">
             You can still receive assets directly to your address, and manage trustlines
@@ -543,6 +543,12 @@ export function AnchorFlow({
           Nyx authenticates you to the anchor and opens its hosted flow. The anchor
           handles identity checks and fiat; Nyx stays a client only.
         </p>
+        {anchor.practice && (
+          <p className="mb-4 rounded-xl border border-blush-200 p-3 text-sm text-ink">
+            Practice anchor — testnet only, no real cash. {anchor.name} is Stellar&apos;s
+            test anchor for trying the deposit/withdraw flow with test assets.
+          </p>
+        )}
 
         {anchors.length > 1 && (
           <div className="mb-3 flex flex-col gap-1">

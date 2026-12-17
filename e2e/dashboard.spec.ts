@@ -1,5 +1,3 @@
-// @ts-nocheck -- remove once a maintainer approves and installs
-// @playwright/test (issue #81 approval gate). See docs/e2e-playwright.md.
 import { expect, test } from "@playwright/test";
 
 import { TEST_ISSUER, mockHorizon } from "./fixtures/horizon";
@@ -14,7 +12,7 @@ test("unfunded account shows the empty state and Friendbot link", async ({
   page,
   baseURL,
 }) => {
-  await mockHorizon(page, new URL(baseURL).origin, { account: "unfunded" });
+  await mockHorizon(page, new URL(baseURL!).origin, { account: "unfunded" });
   const publicKey = await createWalletViaUi(page);
 
   await expect(page.getByRole("heading", { name: "Balance" })).toBeVisible();
@@ -39,7 +37,7 @@ test("funded account shows spendable XLM, reserves, and issued assets", async ({
   page,
   baseURL,
 }) => {
-  const horizon = await mockHorizon(page, new URL(baseURL).origin, {
+  const horizon = await mockHorizon(page, new URL(baseURL!).origin, {
     account: "funded",
   });
   await createWalletViaUi(page);
@@ -64,7 +62,7 @@ test("Horizon 500 surfaces the plain-language error with Retry", async ({
   page,
   baseURL,
 }) => {
-  await mockHorizon(page, new URL(baseURL).origin, { account: "error" });
+  await mockHorizon(page, new URL(baseURL!).origin, { account: "error" });
   await createWalletViaUi(page);
 
   // loadAccount retries transient 5xx reads (lib/stellar/retry.ts) before
