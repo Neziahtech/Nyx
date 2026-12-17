@@ -232,6 +232,10 @@ export function SendForm() {
       : xlmBalanceForFee;
   const xlmCannotCoverFee =
     !!selected && !isNativeSelected && compareAmounts(xlmSpendableForFee, feeForMax) < 0;
+  // While Max is active, the displayed amount follows the latest fee and
+  // balance; if the maximum drops to zero (e.g. below reserve), it clears.
+  const maxedActive = maxed && !maxDisabled;
+  const effectiveAmount = maxed ? (maxDisabled ? "" : maxAvailable) : amount;
 
   const validateFields = (): boolean => {
     const errs: Record<string, string> = {};
@@ -255,14 +259,14 @@ export function SendForm() {
       errs.destination =
         "Enter a valid Stellar account address (starts with G, 56 characters), or a federated name*domain address.";
     }
-    if (!isValidAmount(amount)) {
+    if (!isValidAmount(effectiveAmount)) {
       errs.amount = "Enter a positive amount with at most 7 decimal places.";
-    } else if (!isAmountWithinBalance(amount, spendable)) {
+    } else if (!isAmountWithinBalance(effectiveAmount, spendable)) {
       errs.amount = `Amount exceeds your spendable balance (${spendable} after reserves).`;
     } else if (selected?.balance.assetCode === "native") {
       const feeForCheck = estimatedFeeXlm ?? estimateFeeXlm(1, BigInt(BASE_FEE));
       const afterFee = spendableAfterFee(spendable, feeForCheck);
-      if (!isAmountWithinBalance(amount, afterFee)) {
+      if (!isAmountWithinBalance(effectiveAmount, afterFee)) {
         errs.amount = `Amount exceeds your balance after the network fee (${afterFee}).`;
       }
     }
@@ -390,7 +394,7 @@ export function SendForm() {
         destination: resolution ? resolution.accountId : destination.trim(),
         assetCode: asset.assetCode,
         assetIssuer: asset.assetIssuer,
-        amount: amount.trim(),
+        amount: effectiveAmount.trim(),
         memo: effectiveMemo || undefined,
         spendable,
         baseFee: baseFee?.toString(),
@@ -481,7 +485,7 @@ export function SendForm() {
           </div>
           <div className="flex justify-between">
             <dt className="text-dim">Amount</dt>
-            <dd className="font-medium text-ink">{amount.trim()}</dd>
+            <dd className="font-medium text-ink">{effectiveAmount.trim()}</dd>
           </div>
           {effectiveMemo && (
             <div className="flex justify-between gap-4">
@@ -618,7 +622,7 @@ export function SendForm() {
         </div>
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-end gap-2">
-            {maxed && <span className="text-xs text-dim">Max set</span>}
+            {maxedActive && <span className="text-xs text-dim">Max set</span>}
             <Button
               variant="secondary"
               onClick={() => {
@@ -639,7 +643,7 @@ export function SendForm() {
             label="Amount"
             placeholder="0.0000000"
             inputMode="decimal"
-            value={amount}
+            value={effectiveAmount}
             onChange={(e) => {
               setAmount(e.target.value);
               setMaxed(false);
@@ -658,7 +662,7 @@ export function SendForm() {
               fee ({feeForMax} XLM).
             </p>
           )}
-          {maxed && (
+          {maxedActive && (
             <p className="text-xs text-dim">Amount set to the maximum sendable value.</p>
           )}
         </div>

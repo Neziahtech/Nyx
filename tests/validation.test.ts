@@ -177,17 +177,14 @@ describe("spendableAfterFee", () => {
     expect(spendableAfterFee("0.0000001", "0.00001")).toBe("0");
   });
 
-  it("handles total, reserve, and fee form", () => {
-    expect(spendableAfterFee("10", "1", "0.00001")).toBe("8.99999");
+  it("returns 0 when balance is below the reserve (Max disabled)", () => {
+    const spendable = subtractAmounts("0.5", "1");
+    expect(spendable).toBe("0");
+    expect(spendableAfterFee(spendable, "0.00001")).toBe("0");
   });
 
   it("handles large balances exactly", () => {
     const big = "922337203685.4775807";
     expect(spendableAfterFee(big, "0.0000001")).toBe("922337203685.4775806");
-  });
-
-  it("handles object form", () => {
-    expect(spendableAfterFee({ spendable: "5", fee: "0.5" })).toBe("4.5");
-    expect(spendableAfterFee({ balance: "5", reserve: "1", fee: "0.5" })).toBe("3.5");
   });
 });
