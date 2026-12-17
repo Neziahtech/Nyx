@@ -109,6 +109,28 @@ export function isAmountWithinBalance(amount: string, spendable: string): boolea
 }
 
 /**
+ * Calculate a percentage of spendable in basis points, rounded down to the
+ * nearest stroop. Returns null when the input is invalid or the result is zero.
+ */
+export function percentageOfSpendable(
+  spendable: string,
+  basisPoints: number
+): string | null {
+  const trimmed = spendable.trim();
+  if (
+    !AMOUNT_PATTERN.test(trimmed) ||
+    !Number.isSafeInteger(basisPoints) ||
+    basisPoints <= 0 ||
+    basisPoints > 10_000
+  ) {
+    return null;
+  }
+
+  const result = (toStroops(trimmed) * BigInt(basisPoints)) / 10_000n;
+  return result === 0n ? null : stroopsToAmount(result);
+}
+
+/**
  * Compare two decimal amount strings exactly.
  *
  * @returns negative if a < b, 0 if equal, positive if a > b.
