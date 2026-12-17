@@ -1,7 +1,8 @@
 # Security
 
 This is the developer-facing security document. The user/reporting-facing
-version is [SECURITY.md](../SECURITY.md).
+version is [SECURITY.md](../SECURITY.md). For plain-language user answers, see the
+[security FAQ](security-faq.md).
 
 > Status: Nyx holds user keys (encrypted) and has **not** had a professional
 > security review. It is testnet-only until one has happened.
