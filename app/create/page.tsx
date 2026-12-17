@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
+import { PasswordInput } from "../../components/ui/PasswordInput";
 import { useWallet } from "../../components/WalletProvider";
 import { createWallet, finalizeWallet, isValidSecretKey } from "../../lib/wallet/wallet";
 import { MIN_PASSWORD_LENGTH } from "../../lib/wallet/keystore";
@@ -192,9 +193,8 @@ export default function CreateWalletPage() {
           )}
           <div className="flex flex-col gap-4">
             <div>
-              <Input
+              <PasswordInput
                 label="Password"
-                type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 hint={`At least ${MIN_PASSWORD_LENGTH} characters. Nyx cannot reset it for you.`}
@@ -202,9 +202,8 @@ export default function CreateWalletPage() {
               />
               <StrengthMeter score={strength.score} label={strength.label} />
             </div>
-            <Input
+            <PasswordInput
               label="Confirm password"
-              type="password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               error={
