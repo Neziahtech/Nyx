@@ -30,7 +30,9 @@ export function validateAccountLabel(value: unknown): string | null {
   const label = value.trim();
   if (!label || label.length > ACCOUNT_LABEL_MAX_LENGTH) return null;
   // Reject C0/C1 controls and bidi formatting/override/isolate characters.
-  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(label)) {
+  if (
+    /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(label)
+  ) {
     return null;
   }
   // A nickname must not be mistaken for a Stellar public address.

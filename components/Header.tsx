@@ -71,7 +71,11 @@ export function Header() {
           </span>
           {publicKey && (
             <div className="flex items-center gap-2">
-              {accountLabel && <span className="max-w-[9rem] truncate text-xs font-medium text-ink">{accountLabel}</span>}
+              {accountLabel && (
+                <span className="max-w-[9rem] truncate text-xs font-medium text-ink">
+                  {accountLabel}
+                </span>
+              )}
               <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
                 {publicKey.slice(0, 6)}…{publicKey.slice(-6)}
               </span>

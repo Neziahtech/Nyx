@@ -32,6 +32,7 @@ export default function StatusPage() {
   const [detail, setDetail] = useState<string | null>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync local editor with wallet label from provider
     setLabelDraft(accountLabel ?? "");
   }, [accountLabel]);
 

@@ -42,7 +42,9 @@ export function ReceiveCard() {
           level="M"
         />
       </div>
-      {accountLabel && <p className="mb-1 text-sm font-semibold text-ink">{accountLabel}</p>}
+      {accountLabel && (
+        <p className="mb-1 text-sm font-semibold text-ink">{accountLabel}</p>
+      )}
       <p className="mt-4 break-all font-mono text-xs text-ink">{publicKey}</p>
       <div className="mt-4 flex justify-center gap-3">
         <Button variant="secondary" onClick={() => void copy()}>
