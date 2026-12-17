@@ -9,6 +9,7 @@ import {
   isValidAssetCode,
   isValidIssuer,
   isValidMemo,
+  spendableAfterFee,
   subtractAmounts,
   toStroops,
   stroopsToAmount,
@@ -158,5 +159,35 @@ describe("exact decimal helpers", () => {
     expect(stroopsToAmount(123_456_789n)).toBe("12.3456789");
     expect(stroopsToAmount(10_000_000n)).toBe("1");
     expect(stroopsToAmount(0n)).toBe("0");
+  });
+});
+
+describe("spendableAfterFee", () => {
+  it("subtracts the fee from the spendable balance exactly", () => {
+    expect(spendableAfterFee("10", "0.00001")).toBe("9.99999");
+    expect(spendableAfterFee("1", "0.0000001")).toBe("0.9999999");
+  });
+
+  it("floors at zero when spendable equals the fee", () => {
+    expect(spendableAfterFee("0.00001", "0.00001")).toBe("0");
+    expect(spendableAfterFee("0.0000001", "0.0000001")).toBe("0");
+  });
+
+  it("floors at zero when spendable is below the fee", () => {
+    expect(spendableAfterFee("0.0000001", "0.00001")).toBe("0");
+  });
+
+  it("handles total, reserve, and fee form", () => {
+    expect(spendableAfterFee("10", "1", "0.00001")).toBe("8.99999");
+  });
+
+  it("handles large balances exactly", () => {
+    const big = "922337203685.4775807";
+    expect(spendableAfterFee(big, "0.0000001")).toBe("922337203685.4775806");
+  });
+
+  it("handles object form", () => {
+    expect(spendableAfterFee({ spendable: "5", fee: "0.5" })).toBe("4.5");
+    expect(spendableAfterFee({ balance: "5", reserve: "1", fee: "0.5" })).toBe("3.5");
   });
 });

@@ -17,9 +17,12 @@ import {
   isValidAmount,
   isValidMemo,
   isAmountWithinBalance,
+  compareAmounts,
+  spendableAfterFee,
   subtractAmounts,
 } from "../lib/stellar/validation";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
+import { BASE_FEE } from "@stellar/stellar-sdk";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
 import {
   isFederatedAddress,
@@ -100,6 +103,9 @@ export function SendForm() {
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState(0);
+  const [maxed, setMaxed] = useState(false);
+  const [estimatedFeeXlm, setEstimatedFeeXlm] = useState<string | null>(null);
+  const [feeEstimateFailed, setFeeEstimateFailed] = useState(false);
 
   const assetOptions = useMemo(
     () =>
@@ -143,6 +149,28 @@ export function SendForm() {
   // underneath and comes back if the destination stops being federated.
   const federationMemo = resolution?.memo;
   const effectiveMemo = federationMemo ?? memo;
+
+  // Best-effort fee estimate for the Max button. A failure here never blocks
+  // sending; the Max button falls back to the protocol base fee and is labelled
+  // as such, never as an exact figure.
+  useEffect(() => {
+    let cancelled = false;
+    fetchBaseFee()
+      .then((bf) => {
+        if (cancelled) return;
+        setEstimatedFeeXlm(estimateFeeXlm(1, bf));
+        setFeeEstimateFailed(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setEstimatedFeeXlm(null);
+        setFeeEstimateFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Fee estimate is network-wide, not asset-specific; fetch once on mount.
+  }, []);
 
   // Debounced federation lookup. Editing is never blocked by a slow
   // server: input stays live, and stale answers are dropped by token.
@@ -191,6 +219,20 @@ export function SendForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destination]);
 
+  const isNativeSelected = selected?.balance.assetCode === "native";
+  const feeForMax = estimatedFeeXlm ?? estimateFeeXlm(1, BigInt(BASE_FEE));
+  const maxAvailable = isNativeSelected
+    ? spendableAfterFee(spendable, feeForMax)
+    : (selected?.balance.total ?? "0");
+  const maxDisabled = !selected || compareAmounts(maxAvailable, "0") <= 0;
+  const xlmBalanceForFee = balances.find((b) => b.assetCode === "native")?.total ?? "0";
+  const xlmSpendableForFee =
+    reserve && xlmBalanceForFee
+      ? subtractAmounts(xlmBalanceForFee, reserve.totalReserved)
+      : xlmBalanceForFee;
+  const xlmCannotCoverFee =
+    !!selected && !isNativeSelected && compareAmounts(xlmSpendableForFee, feeForMax) < 0;
+
   const validateFields = (): boolean => {
     const errs: Record<string, string> = {};
     if (federated) {
@@ -217,6 +259,12 @@ export function SendForm() {
       errs.amount = "Enter a positive amount with at most 7 decimal places.";
     } else if (!isAmountWithinBalance(amount, spendable)) {
       errs.amount = `Amount exceeds your spendable balance (${spendable} after reserves).`;
+    } else if (selected?.balance.assetCode === "native") {
+      const feeForCheck = estimatedFeeXlm ?? estimateFeeXlm(1, BigInt(BASE_FEE));
+      const afterFee = spendableAfterFee(spendable, feeForCheck);
+      if (!isAmountWithinBalance(amount, afterFee)) {
+        errs.amount = `Amount exceeds your balance after the network fee (${afterFee}).`;
+      }
     }
     if (!federationMemo && memo && !isValidMemo(memo)) {
       errs.memo = "Memo must be at most 28 bytes.";
@@ -370,6 +418,7 @@ export function SendForm() {
     federationRequest.current += 1;
     setLookup(null);
     setAmount("");
+    setMaxed(false);
     setMemo("");
     setAssetKey("native");
     setFieldErrors({});
@@ -553,7 +602,10 @@ export function SendForm() {
           <select
             id="asset"
             value={assetKey}
-            onChange={(e) => setAssetKey(e.target.value)}
+            onChange={(e) => {
+              setAssetKey(e.target.value);
+              setMaxed(false);
+            }}
             className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
           >
             {assetOptions.length === 0 && <option value="native">XLM (lumens)</option>}
@@ -564,15 +616,52 @@ export function SendForm() {
             ))}
           </select>
         </div>
-        <Input
-          label="Amount"
-          placeholder="0.0000000"
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          error={fieldErrors.amount}
-          hint={`Spendable: ${spendable}`}
-        />
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-end gap-2">
+            {maxed && <span className="text-xs text-dim">Max set</span>}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setAmount(maxAvailable);
+                setMaxed(true);
+              }}
+              disabled={maxDisabled}
+              title={
+                maxDisabled
+                  ? "Maximum amount is zero or negative; nothing can be sent."
+                  : `Fill the maximum sendable amount (${maxAvailable}).`
+              }
+            >
+              Max
+            </Button>
+          </div>
+          <Input
+            label="Amount"
+            placeholder="0.0000000"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              setMaxed(false);
+            }}
+            error={fieldErrors.amount}
+            hint={`Spendable: ${spendable}`}
+          />
+          {feeEstimateFailed && (
+            <p className="text-xs text-dim">
+              Fee estimate unavailable — Max uses the base fee only.
+            </p>
+          )}
+          {xlmCannotCoverFee && (
+            <p className="text-xs text-danger" role="alert">
+              Fee is paid in XLM, and your XLM balance cannot cover the estimated network
+              fee ({feeForMax} XLM).
+            </p>
+          )}
+          {maxed && (
+            <p className="text-xs text-dim">Amount set to the maximum sendable value.</p>
+          )}
+        </div>
         <Input
           label={federationMemo ? "Memo (required by federation)" : "Memo (optional)"}
           placeholder="Up to 28 bytes"
