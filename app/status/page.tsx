@@ -57,7 +57,7 @@ export default function StatusPage() {
       <Card>
         <CardTitle>Status</CardTitle>
         <p className="text-sm text-dim">
-          What this build talks to. Useful when reporting a testnet problem: include the
+          What this build talks to. Useful when reporting a network problem: include the
           network and commit below.
         </p>
         <dl className="mt-4 space-y-2 text-sm">

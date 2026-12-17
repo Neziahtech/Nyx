@@ -213,7 +213,10 @@ The gate should be re-locked after each upgrade chain completes.
 ## Open considerations (good contributions)
 
 - A transaction preview hash so users can cross-check what they sign.
-- Address-book / memo protection against look-alike strkeys.
+- Address-book / memo protection against look-alike strkeys remains open.
+  Receive, send review, trustline, and account identity surfaces now group
+  valid account addresses to make manual comparison easier; grouping is a
+  visual aid, not automated look-alike detection.
 - A professional review of `lib/wallet/` before any mainnet use.
 - Optional WebAuthn/passkey wrapping of the keystore password.
 

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
+import { AddressFingerprint } from "./AddressFingerprint";
 import { stellarConfig } from "../lib/stellar/config";
 
 const TABS = [
@@ -71,9 +72,11 @@ export function Header() {
           </span>
           {publicKey && (
             <div className="flex items-center gap-2">
-              <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
-                {publicKey.slice(0, 6)}…{publicKey.slice(-6)}
-              </span>
+              <AddressFingerprint
+                address={publicKey}
+                compact
+                className="max-w-[10rem] text-dim"
+              />
               <Button variant="ghost" onClick={lock}>
                 Lock
               </Button>

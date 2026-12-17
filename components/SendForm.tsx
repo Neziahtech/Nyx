@@ -29,6 +29,7 @@ import {
   type FederationResolution,
 } from "../lib/stellar/federation";
 import { friendlyErrorMessage } from "../lib/errors";
+import { AddressFingerprint } from "./AddressFingerprint";
 
 /**
  * Federation lookup state for a `name*domain` destination. A resolution is
@@ -406,23 +407,26 @@ export function SendForm() {
   if (stage === "review" || stage === "sending") {
     return (
       <Card className="mx-auto max-w-md">
-        <CardTitle>Review payment</CardTitle>
+        <CardTitle>Review payment on {stellarConfig.name}</CardTitle>
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-dim">To</dt>
-            <dd className="break-all text-right font-mono text-xs text-ink">
+            <dd className="min-w-0 max-w-[70%] text-right">
               {resolution ? (
                 <>
                   <span className="font-sans text-sm">{resolution.federatedAddress}</span>
                   <br />
-                  {resolution.accountId}
+                  <AddressFingerprint
+                    address={resolution.accountId}
+                    className="text-right"
+                  />
                   <br />
                   <span className="font-sans text-dim">
                     resolved via {resolution.domain}
                   </span>
                 </>
               ) : (
-                destination.trim()
+                <AddressFingerprint address={destination.trim()} className="text-right" />
               )}
             </dd>
           </div>
