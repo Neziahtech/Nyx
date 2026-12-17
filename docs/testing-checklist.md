@@ -5,6 +5,61 @@ browser with the Nyx dev server running (`npm run dev`) — no extensions.
 Nyx is self-custody: it creates its own keys, encrypts them with a password
 you choose, and signs locally.
 
+## 0. Onboarding checklist (fresh account)
+
+Automated step-logic coverage is in `tests/onboarding-checklist.test.ts`
+(`deriveOnboardingSteps` and `allStepsDone` — 27 cases covering all
+step-status combinations, error/unknown paths, and auto-hide logic). The
+manual pass below checks the rendered component and localStorage behaviour,
+which the pure-logic tests do not cover.
+
+- [ ] **Fresh wallet, unfunded:** create a wallet (step 1 below), land on
+      the dashboard. The "Get started with Nyx" card appears above the
+      balance card. Step 1 ("Fund your account") shows the pending icon and
+      the "Fund with Friendbot (testnet)" link. Steps 2 and 3 also show
+      pending icons.
+- [ ] **Fund via Friendbot:** click the Friendbot link. After the page
+      refreshes, step 1 ticks off (strikethrough label, success icon) and
+      the Friendbot link disappears from that step. Steps 2 and 3 remain
+      pending.
+- [ ] **Account-data loading state:** hard-reload while the account data is
+      loading — all three step icons show "…" (unknown) and no action links
+      appear, so a slow load never reads as "done".
+- [ ] **Add a trustline:** navigate to Trustlines and add any test asset.
+      Return to the dashboard. Step 2 ticks off. Step 3 remains pending.
+      The reserve note ("Stellar locks 0.5 XLM per trustline") is gone once
+      step 2 is done.
+- [ ] **Send or receive a payment:** complete one payment (send or receive).
+      Return to the dashboard. Step 3 ticks off. With all three done, the
+      checklist disappears entirely (auto-hidden).
+- [ ] **History fetch failure:** block the Horizon host in DevTools →
+      Network while on the dashboard. Step 3 shows "…" (unknown), not
+      "pending" or "done" — a failed fetch never reads as a completed step.
+      Unblock and refresh; step 3 resolves correctly.
+- [ ] **Dismiss before completion:** with at least one step still pending,
+      click **Dismiss**. The checklist disappears. A "Show setup guide ↓"
+      link takes its place. Click it — the checklist reappears.
+- [ ] **Persist across reload:** dismiss the checklist, then reload the
+      page. The dismissed state survives — the checklist stays hidden and
+      "Show setup guide ↓" is visible. Check DevTools → Application →
+      localStorage: `nyx.onboarding.v1.dismissed` = `"true"`. Delete the
+      key and reload — the checklist reappears.
+- [ ] **Corrupted stored state:** set `nyx.onboarding.v1.dismissed` to any
+      non-`"true"` string in localStorage, then reload — the checklist is
+      shown (safe default).
+- [ ] **Locked wallet:** lock the wallet (or reload, which locks the
+      session). The checklist does not appear while the wallet is locked.
+      Unlock → checklist reappears if not all steps done.
+- [ ] **Keyboard / screen-reader:** tab through the checklist — Dismiss
+      button, step action links, and Show setup guide are all reachable and
+      have visible focus rings. Each action link announces its destination
+      clearly (no "click here" text). The step list has `role="list"` and
+      `aria-label="Onboarding steps"`.
+- [ ] **Account re-merge/unfund edge case:** if an account is merged or
+      otherwise drops below the minimum reserve after completing steps, the
+      checklist re-appears on next dashboard load with the funded step back
+      to pending.
+
 ## 1. Create a wallet and fund it
 
 - [ ] Open the dashboard with no wallet stored → you are redirected to
