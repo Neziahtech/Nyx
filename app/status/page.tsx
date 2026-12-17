@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "../../components/ui/Button";
@@ -8,6 +8,9 @@ import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
+import { BackupVerification } from "../../components/BackupVerification";
+import { useWallet } from "../../components/WalletProvider";
+import { loadBackupVerification, saveBackupVerification } from "../../lib/wallet/backup";
 
 /**
  * Build/network transparency page.
@@ -23,8 +26,17 @@ const BUILD_COMMIT = process.env.NEXT_PUBLIC_COMMIT_SHA ?? "local";
 type CheckState = "idle" | "checking" | "ok" | "error";
 
 export default function StatusPage() {
+  const { publicKey, walletStatus } = useWallet();
+  const [backupVerified, setBackupVerified] = useState<boolean | null>(null);
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage (external system)
+    setBackupVerified(
+      publicKey ? loadBackupVerification(publicKey)?.status === "verified" : null
+    );
+  }, [publicKey]);
 
   const checkHorizon = async () => {
     setState("checking");
@@ -117,6 +129,36 @@ export default function StatusPage() {
           </p>
         )}
       </Card>
+
+      <div id="backup">
+        <Card>
+          <CardTitle>Backup verification</CardTitle>
+          {walletStatus !== "unlocked" || !publicKey ? (
+            <p className="text-sm text-dim">
+              Unlock your wallet to check or verify your backup.
+            </p>
+          ) : backupVerified ? (
+            <p className="text-sm text-success" aria-live="polite">
+              Your backup is verified for this wallet. Keep it offline; Nyx will never ask
+              for it.
+            </p>
+          ) : (
+            <>
+              <p className="mb-3 text-sm text-danger">
+                This wallet&apos;s backup is not verified yet.
+              </p>
+              <BackupVerification
+                mode="later"
+                publicKey={publicKey}
+                onVerified={() => {
+                  saveBackupVerification("verified", publicKey);
+                  setBackupVerified(true);
+                }}
+              />
+            </>
+          )}
+        </Card>
+      </div>
 
       <div className="text-center">
         <Link
