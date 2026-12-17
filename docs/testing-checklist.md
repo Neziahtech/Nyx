@@ -185,3 +185,35 @@ contract id, and ledger time used when this walkthrough is run.
       the stream in StreamPay; Nyx itself signs and submits nothing.
 - [ ] With the contract id unset, the panel explains it is not configured;
       on a mainnet build it explains the companion is testnet-only.
+
+## 14. Federated addresses (SEP-0002)
+
+Automated coverage is `tests/federation.test.ts` (mocked fetch/toml
+fixtures: success, cache expiry, and every rejection class — wrong-domain
+toml, bad checksum, oversized memo, redirect to http, homograph domain,
+muxed account, id/hash memo). The resolver was also smoke-tested live
+against real domains during development: a name the domain does not know
+maps to the "doesn't know the name" message, a domain with no federation
+endpoint maps to the "doesn't offer federation lookups" message, and a
+homograph domain is rejected before any fetch. A known-account resolution
+plus testnet payment still needs the manual run below — it requires a real
+federated account whose owner can confirm receipt and memo.
+
+- [ ] Send → destination = a known testnet federated address
+      (`name*domain`) → after a short pause the confirmation panel shows
+      the full resolved `G…` account, the domain, and any required memo.
+- [ ] **Review payment** stays blocked until the confirmation checkbox is
+      ticked; editing the destination clears the confirmation.
+- [ ] If the federation answer carries a memo, the memo field shows it
+      locked with the explanation, and the review screen repeats it as
+      required/locked. The payment lands with that memo attached.
+- [ ] Destination with a lookalike domain (non-ASCII letter) → rejected
+      with the lookalike warning, no lookup sent.
+- [ ] Destination `name*example.com:8443` (port) or with credentials →
+      invalid-domain error, never treated as a raw address.
+- [ ] Unknown name at a real federation domain → "doesn't know the name"
+      message; domain without federation → "doesn't offer federation
+      lookups" message.
+- [ ] Confirm a resolution, wait over a minute on the review screen, then
+      confirm → the lookup is re-checked before signing; if the answer
+      changed, submission blocks and demands re-confirmation.
