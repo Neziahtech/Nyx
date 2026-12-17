@@ -407,7 +407,7 @@ export function SendForm() {
   if (stage === "review" || stage === "sending") {
     return (
       <Card className="mx-auto max-w-md">
-        <CardTitle>Review payment</CardTitle>
+        <CardTitle>Review payment on {stellarConfig.name}</CardTitle>
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-dim">To</dt>
