@@ -326,3 +326,26 @@ check. The maintainer approved this exception on PR #180 **for the
 allowlisted `testanchor.stellar.org` origin only**; any future anchor needs
 its own sign-off, and an integration that does not need the postMessage
 callback must use `noopener` instead.
+
+
+## Security status
+
+Nyx is experimental and intended for Stellar testnet use. It has not had a
+professional security review. A mainnet-configured build is technically
+possible through the network configuration, but configuration alone is not
+a review, approval, or recommendation to use real funds.
+
+## Recovery and loss
+
+Nyx has no password reset or account-recovery service. Recovery after a
+forgotten password depends on the user's separately saved secret-key backup.
+If both the password and backup are lost, Nyx cannot recover the wallet.
+
+## Network requests
+
+Nyx has no Nyx-operated application backend. Requests go from the browser to
+the configured public network services. Horizon can observe the public
+account, asset, search, and transaction data needed to serve those requests,
+as well as ordinary connection metadata such as the client's IP address.
+Submitted transactions are signed before they reach Horizon; the plaintext
+secret key and wallet password are not sent to Horizon.
