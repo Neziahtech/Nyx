@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
+import { ExternalLink } from "./ui/ExternalLink";
 import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
@@ -88,14 +89,12 @@ export function HistoryList() {
                 {!entry.successful ? (
                   <Badge tone="danger">failed</Badge>
                 ) : (
-                  <a
+                  <ExternalLink
                     href={explorerTxUrl(entry.hash)}
-                    target="_blank"
-                    rel="noreferrer"
                     className="text-xs font-medium text-blush-500 hover:text-blush-600"
                   >
                     view in explorer
-                  </a>
+                  </ExternalLink>
                 )}
               </div>
             </li>

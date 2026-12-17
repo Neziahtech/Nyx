@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
+import { ExternalLink } from "./ui/ExternalLink";
 import { useWallet } from "./WalletProvider";
 import { stellarConfig, explorerAccountUrl } from "../lib/stellar/config";
 import { BRAND_ROSE, SURFACE_WHITE } from "../lib/theme";
@@ -47,14 +48,12 @@ export function ReceiveCard() {
         <Button variant="secondary" onClick={() => void copy()}>
           {copied ? "Copied!" : "Copy address"}
         </Button>
-        <a
+        <ExternalLink
           href={explorerAccountUrl(publicKey)}
-          target="_blank"
-          rel="noreferrer"
           className="flex items-center text-sm font-medium text-blush-500 hover:text-blush-600"
         >
           View account →
-        </a>
+        </ExternalLink>
       </div>
       <p className="mt-5 rounded-xl bg-blush-100 px-4 py-3 text-xs text-ink">
         Only send <strong>Stellar assets</strong> to this address. Coins from other

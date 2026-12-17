@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
+import { ExternalLink } from "./ui/ExternalLink";
 import { Input } from "./ui/Input";
 import { useWallet } from "./WalletProvider";
 import {
@@ -385,14 +386,12 @@ export function SendForm() {
         <p className="text-sm text-success">The network accepted your transaction.</p>
         <p className="mt-3 break-all font-mono text-xs text-dim">{txHash}</p>
         <div className="mt-4 flex justify-center gap-3">
-          <a
+          <ExternalLink
             href={explorerTxUrl(txHash)}
-            target="_blank"
-            rel="noreferrer"
             className="text-sm font-medium text-blush-500 hover:text-blush-600"
           >
             View in explorer →
-          </a>
+          </ExternalLink>
         </div>
         <div className="mt-4">
           <Button variant="secondary" onClick={reset}>

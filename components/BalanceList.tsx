@@ -2,6 +2,7 @@
 
 import { Card, CardTitle } from "./ui/Card";
 import { Badge } from "./ui/Badge";
+import { ExternalLink } from "./ui/ExternalLink";
 import { useWallet } from "./WalletProvider";
 import { compareAmounts, subtractAmounts } from "../lib/stellar/validation";
 import { stellarConfig } from "../lib/stellar/config";
@@ -22,14 +23,12 @@ export function BalanceList() {
           accounts must hold a small starting balance before they can receive anything.
         </p>
         {stellarConfig.friendbotUrl && (
-          <a
+          <ExternalLink
             className="mt-3 inline-block text-sm font-medium text-blush-500 hover:text-blush-600"
             href={`${stellarConfig.friendbotUrl}?addr=${publicKey}`}
-            target="_blank"
-            rel="noreferrer"
           >
             Fund this account with Friendbot →
-          </a>
+          </ExternalLink>
         )}
       </Card>
     );
