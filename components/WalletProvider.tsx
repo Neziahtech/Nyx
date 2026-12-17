@@ -158,11 +158,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const key = sessionPublicKey();
       if (key) {
         setPublicKey(key);
+        setAccountLabelState(loadAccountLabel(key));
         keyRef.current = key;
         void refresh(key);
       }
     } else {
       setPublicKey(null);
+      setAccountLabelState(null);
       keyRef.current = null;
       clearAccountState();
     }
@@ -190,10 +192,34 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     logoutWallet();
     setWalletStatus("none");
     setPublicKey(null);
+    setAccountLabelState(null);
+    clearStoredAccountLabel();
     clearAccountState();
   }, [clearAccountState]);
 
-  const setAccountLabel = useCallback((label: string) => {\n    const key = keyRef.current;\n    if (!key) return;\n    setAccountLabelState(saveAccountLabel(key, label));\n  }, []);\n\n  const clearAccountLabel = useCallback(() => {\n    clearStoredAccountLabel();\n    setAccountLabelState(null);\n  }, []);\n\n  const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
+  const setAccountLabel = useCallback((label: string) => {
+    const key = keyRef.current;
+    if (!key) return;
+    setAccountLabelState(saveAccountLabel(key, label));
+  }, []);
+
+  const clearAccountLabel = useCallback(() => {
+    clearStoredAccountLabel();
+    setAccountLabelState(null);
+  }, []);
+
+  const setAccountLabel = useCallback((label: string) => {
+    const key = keyRef.current;
+    if (!key) return;
+    setAccountLabelState(saveAccountLabel(key, label));
+  }, []);
+
+  const clearAccountLabel = useCallback(() => {
+    clearStoredAccountLabel();
+    setAccountLabelState(null);
+  }, []);
+
+  const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
     // Throws WalletLockedError if the session auto-locked mid-form; the gate
     // then routes to /unlock.
     const signedXdr = signTransactionXdr(tx.toXdr());
@@ -203,6 +229,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       publicKey,
+      accountLabel,
+      setAccountLabel,
+      clearAccountLabel,
       walletStatus,
       account,
       balances,
@@ -219,6 +248,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }),
     [
       publicKey,
+      accountLabel,
+      setAccountLabel,
+      clearAccountLabel,
       walletStatus,
       account,
       balances,
