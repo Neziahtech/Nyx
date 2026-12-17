@@ -56,40 +56,44 @@ export default function StatusPage() {
     <div className="flex flex-col gap-5">
       <Card>
         <CardTitle>Status</CardTitle>
-        <p className="text-sm text-dim">
+        <p className="text-sm text-dim dark:text-dim-dark">
           What this build talks to. Useful when reporting a testnet problem: include the
           network and commit below.
         </p>
         <dl className="mt-4 space-y-2 text-sm">
           <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-dim">Network</dt>
-            <dd className="font-medium text-ink">{stellarConfig.name}</dd>
+            <dt className="text-dim dark:text-dim-dark">Network</dt>
+            <dd className="font-medium text-ink dark:text-ink-dark">
+              {stellarConfig.name}
+            </dd>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-dim">Horizon</dt>
-            <dd className="break-all font-mono text-xs text-ink">
+            <dt className="text-dim dark:text-dim-dark">Horizon</dt>
+            <dd className="break-all font-mono text-xs text-ink dark:text-ink-dark">
               {stellarConfig.horizonUrl}
             </dd>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-dim">Network passphrase</dt>
-            <dd className="break-all font-mono text-xs text-ink">
+            <dt className="text-dim dark:text-dim-dark">Network passphrase</dt>
+            <dd className="break-all font-mono text-xs text-ink dark:text-ink-dark">
               {stellarConfig.networkPassphrase}
             </dd>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-dim">Explorer</dt>
-            <dd className="break-all font-mono text-xs text-ink">
+            <dt className="text-dim dark:text-dim-dark">Explorer</dt>
+            <dd className="break-all font-mono text-xs text-ink dark:text-ink-dark">
               {stellarConfig.explorerBaseUrl}
             </dd>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-dim">Build commit</dt>
-            <dd className="font-mono text-xs text-ink">{BUILD_COMMIT}</dd>
+            <dt className="text-dim dark:text-dim-dark">Build commit</dt>
+            <dd className="font-mono text-xs text-ink dark:text-ink-dark">
+              {BUILD_COMMIT}
+            </dd>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-dim">Request timeout</dt>
-            <dd className="font-mono text-xs text-ink">
+            <dt className="text-dim dark:text-dim-dark">Request timeout</dt>
+            <dd className="font-mono text-xs text-ink dark:text-ink-dark">
               {Math.round(HORIZON_TIMEOUT_MS / 1000)}s
             </dd>
           </div>
@@ -98,7 +102,7 @@ export default function StatusPage() {
 
       <Card>
         <CardTitle>Horizon reachability</CardTitle>
-        <p className="text-sm text-dim">
+        <p className="text-sm text-dim dark:text-dim-dark">
           Makes one request to the Horizon endpoint above, from this browser.
         </p>
         <div className="mt-3">
@@ -110,7 +114,9 @@ export default function StatusPage() {
           <p
             aria-live="polite"
             className={`mt-3 text-sm ${
-              state === "error" ? "text-danger" : "text-success"
+              state === "error"
+                ? "text-danger dark:text-danger-dark"
+                : "text-success dark:text-success-dark"
             }`}
           >
             {detail}

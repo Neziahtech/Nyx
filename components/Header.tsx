@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
+import { ThemeToggle } from "./ThemeToggle";
 import { stellarConfig } from "../lib/stellar/config";
 
 const TABS = [
@@ -41,10 +42,13 @@ export function Header() {
   };
 
   return (
-    <header className="border-b border-blush-200 bg-white">
-      <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3">
+    <header className="border-b border-blush-200 bg-white dark:border-blush-800 dark:bg-blush-900">
+      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-6">
-          <Link href="/" className="text-xl font-bold tracking-tight text-blush-500">
+          <Link
+            href="/"
+            className="text-xl font-bold tracking-tight text-blush-500 dark:text-blush-400"
+          >
             Nyx
           </Link>
           {!isCreate && (
@@ -55,8 +59,8 @@ export function Header() {
                   href={tab.href}
                   className={`rounded-xl px-3 py-1.5 text-sm transition-colors ${
                     pathname === tab.href
-                      ? "bg-blush-100 font-medium text-blush-600"
-                      : "text-dim hover:text-ink"
+                      ? "bg-blush-100 font-medium text-blush-600 dark:bg-blush-800 dark:text-blush-300"
+                      : "text-dim hover:text-ink dark:text-dim-dark dark:hover:text-ink-dark"
                   }`}
                 >
                   {tab.label}
@@ -65,13 +69,14 @@ export function Header() {
             </nav>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <ThemeToggle />
+          <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600 dark:bg-blush-800 dark:text-blush-300">
             {stellarConfig.name}
           </span>
           {publicKey && (
             <div className="flex items-center gap-2">
-              <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
+              <span className="max-w-[10rem] truncate font-mono text-xs text-dim dark:text-dim-dark">
                 {publicKey.slice(0, 6)}…{publicKey.slice(-6)}
               </span>
               <Button variant="ghost" onClick={lock}>
@@ -85,15 +90,15 @@ export function Header() {
         </div>
       </div>
       {!isCreate && walletStatus === "unlocked" && (
-        <nav className="flex items-center gap-1 border-t border-blush-200 px-4 py-2 sm:hidden">
+        <nav className="flex items-center gap-1 overflow-x-auto border-t border-blush-200 px-4 py-2 dark:border-blush-800 sm:hidden">
           {TABS.map((tab) => (
             <Link
               key={tab.href}
               href={tab.href}
               className={`rounded-xl px-3 py-1.5 text-sm ${
                 pathname === tab.href
-                  ? "bg-blush-100 font-medium text-blush-600"
-                  : "text-dim"
+                  ? "bg-blush-100 font-medium text-blush-600 dark:bg-blush-800 dark:text-blush-300"
+                  : "text-dim dark:text-dim-dark"
               }`}
             >
               {tab.label}
@@ -104,22 +109,24 @@ export function Header() {
 
       {confirmOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 px-4 dark:bg-blush-950/75"
           role="dialog"
           aria-modal="true"
           aria-label="Log out of Nyx"
         >
-          <div className="w-full max-w-md rounded-xl border border-blush-200 bg-white p-5 shadow-card">
-            <h2 className="text-base font-semibold text-ink">Log out of Nyx?</h2>
-            <p className="mt-2 text-sm text-ink">
+          <div className="w-full max-w-md rounded-xl border border-blush-200 bg-white p-5 shadow-card dark:border-blush-800 dark:bg-blush-900">
+            <h2 className="text-base font-semibold text-ink dark:text-ink-dark">
+              Log out of Nyx?
+            </h2>
+            <p className="mt-2 text-sm text-ink dark:text-ink-dark">
               This deletes the encrypted wallet from this browser. Without your secret
               key, the account and any funds on it are gone forever — there is no password
               recovery in a self-custody wallet.
             </p>
-            <p className="mt-2 text-sm font-medium text-danger">
+            <p className="mt-2 text-sm font-medium text-danger dark:text-danger-dark">
               Back up your secret key first if you have not already.
             </p>
-            <label className="mt-4 flex items-start gap-2 text-sm text-ink">
+            <label className="mt-4 flex items-start gap-2 text-sm text-ink dark:text-ink-dark">
               <input
                 type="checkbox"
                 checked={acknowledged}

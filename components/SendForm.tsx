@@ -382,14 +382,18 @@ export function SendForm() {
     return (
       <Card className="mx-auto max-w-md text-center">
         <CardTitle>Payment sent</CardTitle>
-        <p className="text-sm text-success">The network accepted your transaction.</p>
-        <p className="mt-3 break-all font-mono text-xs text-dim">{txHash}</p>
+        <p className="text-sm text-success dark:text-success-dark">
+          The network accepted your transaction.
+        </p>
+        <p className="mt-3 break-all font-mono text-xs text-dim dark:text-dim-dark">
+          {txHash}
+        </p>
         <div className="mt-4 flex justify-center gap-3">
           <a
             href={explorerTxUrl(txHash)}
             target="_blank"
             rel="noreferrer"
-            className="text-sm font-medium text-blush-500 hover:text-blush-600"
+            className="text-sm font-medium text-blush-500 hover:text-blush-600 dark:text-blush-300 dark:hover:text-blush-400"
           >
             View in explorer →
           </a>
@@ -409,15 +413,15 @@ export function SendForm() {
         <CardTitle>Review payment</CardTitle>
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between gap-4">
-            <dt className="text-dim">To</dt>
-            <dd className="break-all text-right font-mono text-xs text-ink">
+            <dt className="text-dim dark:text-dim-dark">To</dt>
+            <dd className="break-all text-right font-mono text-xs text-ink dark:text-ink-dark">
               {resolution ? (
                 <>
                   <span className="font-sans text-sm">{resolution.federatedAddress}</span>
                   <br />
                   {resolution.accountId}
                   <br />
-                  <span className="font-sans text-dim">
+                  <span className="font-sans text-dim dark:text-dim-dark">
                     resolved via {resolution.domain}
                   </span>
                 </>
@@ -427,20 +431,20 @@ export function SendForm() {
             </dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-dim">Asset</dt>
-            <dd className="text-ink">{selected?.label ?? assetKey}</dd>
+            <dt className="text-dim dark:text-dim-dark">Asset</dt>
+            <dd className="text-ink dark:text-ink-dark">{selected?.label ?? assetKey}</dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-dim">Amount</dt>
-            <dd className="font-medium text-ink">{amount.trim()}</dd>
+            <dt className="text-dim dark:text-dim-dark">Amount</dt>
+            <dd className="font-medium text-ink dark:text-ink-dark">{amount.trim()}</dd>
           </div>
           {effectiveMemo && (
             <div className="flex justify-between gap-4">
-              <dt className="text-dim">Memo</dt>
-              <dd className="text-right text-ink">
+              <dt className="text-dim dark:text-dim-dark">Memo</dt>
+              <dd className="text-right text-ink dark:text-ink-dark">
                 {effectiveMemo}
                 {federationMemo && resolution && (
-                  <span className="block text-xs text-dim">
+                  <span className="block text-xs text-dim dark:text-dim-dark">
                     required by {resolution.domain} — locked
                   </span>
                 )}
@@ -448,11 +452,15 @@ export function SendForm() {
             </div>
           )}
           <div className="flex justify-between">
-            <dt className="text-dim">Estimated network fee</dt>
-            <dd className="text-ink">{feeXlm ? `${feeXlm} XLM` : "unknown"}</dd>
+            <dt className="text-dim dark:text-dim-dark">Estimated network fee</dt>
+            <dd className="text-ink dark:text-ink-dark">
+              {feeXlm ? `${feeXlm} XLM` : "unknown"}
+            </dd>
           </div>
         </dl>
-        {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+        {error && (
+          <p className="mt-3 text-sm text-danger dark:text-danger-dark">{error}</p>
+        )}
         <div className="mt-5 flex gap-3">
           <Button
             variant="secondary"
@@ -467,7 +475,7 @@ export function SendForm() {
               : `Confirm and send on ${stellarConfig.name}`}
           </Button>
         </div>
-        <p className="mt-3 text-xs text-dim">
+        <p className="mt-3 text-xs text-dim dark:text-dim-dark">
           Nyx signs with the key stored in this browser only after you confirm here. If
           the recipient has no trustline for this asset, the network will reject the
           payment and Nyx will explain why.
@@ -492,41 +500,45 @@ export function SendForm() {
           hint="A G… account address, or a federated name*domain address."
         />
         {federation.status === "resolving" && (
-          <p className="text-sm text-dim" role="status">
+          <p className="text-sm text-dim dark:text-dim-dark" role="status">
             Looking up {federation.address}…
           </p>
         )}
         {federation.status === "error" && (
-          <p className="text-sm text-danger" role="alert">
+          <p className="text-sm text-danger dark:text-danger-dark" role="alert">
             {federation.message}
           </p>
         )}
         {federation.status === "resolved" && (
-          <div className="rounded-xl border border-blush-200 bg-blush-50 px-3 py-3">
-            <p className="text-sm font-medium text-ink">
+          <div className="rounded-xl border border-blush-200 bg-blush-50 px-3 py-3 dark:border-blush-800 dark:bg-blush-950">
+            <p className="text-sm font-medium text-ink dark:text-ink-dark">
               {federation.resolution.federatedAddress} resolves to:
             </p>
-            <p className="mt-1 break-all font-mono text-xs text-ink">
+            <p className="mt-1 break-all font-mono text-xs text-ink dark:text-ink-dark">
               {federation.resolution.accountId}
             </p>
             <dl className="mt-2 space-y-1 text-sm">
               <div className="flex justify-between gap-4">
-                <dt className="text-dim">Domain</dt>
-                <dd className="font-medium text-ink">{federation.resolution.domain}</dd>
+                <dt className="text-dim dark:text-dim-dark">Domain</dt>
+                <dd className="font-medium text-ink dark:text-ink-dark">
+                  {federation.resolution.domain}
+                </dd>
               </div>
               {federation.resolution.memo && (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-dim">Required memo</dt>
-                  <dd className="text-ink">{federation.resolution.memo}</dd>
+                  <dt className="text-dim dark:text-dim-dark">Required memo</dt>
+                  <dd className="text-ink dark:text-ink-dark">
+                    {federation.resolution.memo}
+                  </dd>
                 </div>
               )}
             </dl>
-            <p className="mt-2 text-xs text-dim">
+            <p className="mt-2 text-xs text-dim dark:text-dim-dark">
               Whoever controls {federation.resolution.domain} controls where this name
               points. Check the domain spelling and the full account id against who you
               mean to pay — a lookalike domain resolves to someone else&apos;s account.
             </p>
-            <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+            <label className="mt-3 flex items-start gap-2 text-sm text-ink dark:text-ink-dark">
               <input
                 type="checkbox"
                 checked={federation.confirmed}
@@ -547,14 +559,17 @@ export function SendForm() {
           </div>
         )}
         <div className="flex flex-col gap-1">
-          <label htmlFor="asset" className="text-sm font-medium text-ink">
+          <label
+            htmlFor="asset"
+            className="text-sm font-medium text-ink dark:text-ink-dark"
+          >
             Asset
           </label>
           <select
             id="asset"
             value={assetKey}
             onChange={(e) => setAssetKey(e.target.value)}
-            className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
+            className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400 dark:border-blush-800 dark:bg-blush-950 dark:text-ink-dark"
           >
             {assetOptions.length === 0 && <option value="native">XLM (lumens)</option>}
             {assetOptions.map((o) => (
@@ -586,7 +601,9 @@ export function SendForm() {
               : undefined
           }
         />
-        {error && stage === "form" && <p className="text-sm text-danger">{error}</p>}
+        {error && stage === "form" && (
+          <p className="text-sm text-danger dark:text-danger-dark">{error}</p>
+        )}
         <div>
           <Button
             onClick={() => void goToReview()}

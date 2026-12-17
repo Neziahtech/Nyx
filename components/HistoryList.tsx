@@ -59,30 +59,34 @@ export function HistoryList() {
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
-      {error && <p className="mb-3 text-sm text-danger">{error}</p>}
+      {error && <p className="mb-3 text-sm text-danger dark:text-danger-dark">{error}</p>}
       {entries.length === 0 && !loading && !error ? (
-        <p className="text-sm text-dim">No transactions yet on this account.</p>
+        <p className="text-sm text-dim dark:text-dim-dark">
+          No transactions yet on this account.
+        </p>
       ) : (
-        <ul className="divide-y divide-blush-200">
+        <ul className="divide-y divide-blush-200 dark:divide-blush-800">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p
                   className={`truncate text-sm font-medium ${
-                    entry.direction === "received" ? "text-success" : "text-ink"
+                    entry.direction === "received"
+                      ? "text-success dark:text-success-dark"
+                      : "text-ink dark:text-ink-dark"
                   }`}
                 >
                   {entry.direction === "received" ? "+" : "−"}
                   {entry.amount} {entry.assetCode === "native" ? "XLM" : entry.assetCode}
                 </p>
-                <p className="truncate text-xs text-dim">
+                <p className="truncate text-xs text-dim dark:text-dim-dark">
                   {entry.direction === "received" ? "from" : "to"}{" "}
                   {entry.counterparty.slice(0, 6)}…{entry.counterparty.slice(-4)}
                   {entry.memo ? ` · ${entry.memo}` : ""}
                 </p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
-                <span className="text-xs text-dim">
+                <span className="text-xs text-dim dark:text-dim-dark">
                   {new Date(entry.createdAt).toLocaleString()}
                 </span>
                 {!entry.successful ? (
@@ -92,7 +96,7 @@ export function HistoryList() {
                     href={explorerTxUrl(entry.hash)}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs font-medium text-blush-500 hover:text-blush-600"
+                    className="text-xs font-medium text-blush-500 hover:text-blush-600 dark:text-blush-300 dark:hover:text-blush-400"
                   >
                     view in explorer
                   </a>
@@ -114,7 +118,9 @@ export function HistoryList() {
         </div>
       )}
       {loading && entries.length === 0 && (
-        <p className="mt-2 text-center text-xs text-dim">Loading activity…</p>
+        <p className="mt-2 text-center text-xs text-dim dark:text-dim-dark">
+          Loading activity…
+        </p>
       )}
     </Card>
   );

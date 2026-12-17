@@ -12,8 +12,8 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-5">
       {status === "error" && error && (
-        <div className="rounded-xl border border-danger/30 bg-danger/5 p-4">
-          <p className="text-sm text-danger">{error}</p>
+        <div className="rounded-xl border border-danger/30 bg-danger/5 p-4 dark:border-danger-dark/40 dark:bg-danger-dark/15">
+          <p className="text-sm text-danger dark:text-danger-dark">{error}</p>
           <div className="mt-2">
             <Button variant="secondary" onClick={() => void refresh()}>
               Retry

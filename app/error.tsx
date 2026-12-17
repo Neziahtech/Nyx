@@ -19,8 +19,10 @@ export default function NyxError({
 
   return (
     <Card className="mx-auto max-w-md text-center">
-      <h2 className="text-lg font-semibold text-ink">Something went wrong</h2>
-      <p className="mt-2 text-sm text-dim">
+      <h2 className="text-lg font-semibold text-ink dark:text-ink-dark">
+        Something went wrong
+      </h2>
+      <p className="mt-2 text-sm text-dim dark:text-dim-dark">
         Nyx hit an unexpected error on this page. Your funds are unaffected — transactions
         only happen after you confirm them on the review screen.
       </p>
