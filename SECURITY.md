@@ -14,7 +14,10 @@ maintainer listed in [MAINTAINERS.md](MAINTAINERS.md) directly. Include:
 
 We aim to acknowledge private reports within **72 hours** and will work
 with you on disclosure timing. Fixed reports may be credited in
-CHANGELOG.md unless you ask not to be.
+CHANGELOG.md unless you ask not to be. Security fixes are disclosed in
+CHANGELOG.md only after the fixed release is live, following the process in
+[CHANGELOG.md](CHANGELOG.md#changelog-process) and the release runbook in
+[docs/release.md](docs/release.md).
 
 ## How Nyx handles keys
 
