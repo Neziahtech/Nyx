@@ -28,6 +28,21 @@ export function isValidAddress(address: string): boolean {
 }
 
 /**
+ * Check a Soroban contract id (C-address, checksum included).
+ *
+ * @returns true if `contractId` is a valid contract strkey.
+ */
+export function isValidContractId(contractId: string): boolean {
+  const trimmed = contractId.trim();
+  if (!trimmed.startsWith("C") || trimmed.length !== 56) return false;
+  try {
+    return StrKey.isValidContract(trimmed);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Check an asset code: 1-12 alphanumeric characters (the Stellar limit).
  */
 export function isValidAssetCode(code: string): boolean {

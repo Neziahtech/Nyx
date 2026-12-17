@@ -13,6 +13,7 @@ const TABS = [
   { href: "/send", label: "Send" },
   { href: "/receive", label: "Receive" },
   { href: "/trustlines", label: "Trustlines" },
+  { href: "/contracts", label: "Contracts" },
 ];
 
 /**
