@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "../../components/ui/Button";
@@ -15,6 +15,15 @@ import {
   buildAccountSummary,
   serializeAccountSummary,
 } from "../../lib/account-summary";
+import {
+  formatBytes,
+  formatExactBytes,
+  formatPercentUsed,
+  getStorageHealth,
+  requestPersistentStorage,
+  type PersistenceState,
+  type StorageHealth,
+} from "../../lib/storage-health";
 
 /**
  * Build/network transparency page.
@@ -29,6 +38,32 @@ const BUILD_COMMIT = process.env.NEXT_PUBLIC_COMMIT_SHA ?? "local";
 
 type CheckState = "idle" | "checking" | "ok" | "error";
 
+function persistenceLabel(state: PersistenceState): string {
+  switch (state) {
+    case "persisted":
+      return "Persisted";
+    case "not-persisted":
+      return "Not persisted";
+    case "denied":
+      return "Denied (not persisted)";
+    case "unsupported":
+      return "Unsupported in this browser";
+    case "unknown":
+      return "Unknown (unavailable or private mode)";
+  }
+}
+
+function persistenceTone(state: PersistenceState): string {
+  switch (state) {
+    case "persisted":
+      return "text-success";
+    case "denied":
+      return "text-danger";
+    default:
+      return "text-ink";
+  }
+}
+
 export default function StatusPage() {
   const { publicKey, accountLabel, setAccountLabel, clearAccountLabel, walletStatus, balances, reserve, notFunded, status, fetchedAt } = useWallet();
   const [labelDraft, setLabelDraft] = useState(accountLabel ?? "");
@@ -36,11 +71,80 @@ export default function StatusPage() {
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [storageHealth, setStorageHealth] = useState<StorageHealth | null>(null);
+  const [requestingPersist, setRequestingPersist] = useState(false);
+  const [persistNote, setPersistNote] = useState<string | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sync local editor with wallet label from provider
     setLabelDraft(accountLabel ?? "");
   }, [accountLabel]);
+
+  const refreshStorageHealth = useCallback(async () => {
+    const next = await getStorageHealth();
+    setStorageHealth((prev) => {
+      // Preserve an explicit "denied" state from this session unless the
+      // browser now reports persisted or unsupported.
+      if (prev?.persistence === "denied" && next.persistence === "not-persisted") {
+        return { ...next, persistence: "denied" };
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const next = await getStorageHealth();
+      if (cancelled) return;
+      setStorageHealth((prev) => {
+        if (prev?.persistence === "denied" && next.persistence === "not-persisted") {
+          return { ...next, persistence: "denied" };
+        }
+        return next;
+      });
+    };
+    void load();
+    const handleStorageChange = () => {
+      // Never read event.newValue / event.oldValue; only re-query browser storage metadata.
+      void load();
+    };
+    window.addEventListener("storage", handleStorageChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("storage", handleStorageChange);
+    };
+  }, []);
+
+  const handleRequestPersistence = async () => {
+    setRequestingPersist(true);
+    setPersistNote(null);
+    try {
+      const outcome = await requestPersistentStorage();
+      const updated = await getStorageHealth();
+      setStorageHealth({
+        ...updated,
+        persistence: outcome === "denied" ? "denied" : updated.persistence,
+      });
+      if (outcome === "persisted") {
+        setPersistNote(
+          "Your browser granted persistent storage for this site. Still keep your secret-key backup safe — site data can always be cleared manually or by browser settings."
+        );
+      } else if (outcome === "denied") {
+        setPersistNote(
+          "The browser did not grant persistent storage. Bookmarking or installing this site can help in some browsers; always keep your secret-key backup."
+        );
+      } else if (outcome === "unsupported") {
+        setPersistNote("This browser does not support requesting persistent storage.");
+      } else {
+        setPersistNote(
+          "Could not determine persistence status (this is common in private browsing mode)."
+        );
+      }
+    } finally {
+      setRequestingPersist(false);
+    }
+  };
 
   const checkHorizon = async () => {
     setState("checking");
@@ -235,6 +339,105 @@ export default function StatusPage() {
             {exportError}
           </p>
         )}
+      </Card>
+
+      <Card>
+        <CardTitle>Browser storage health</CardTitle>
+        <p className="text-sm text-dim">
+          Your encrypted wallet lives in this browser&apos;s local storage. Browsers may
+          evict non-persistent site data under storage pressure. This panel checks
+          browser-level storage metadata only and never reads your keystore.
+        </p>
+        <dl className="mt-4 space-y-2 text-sm">
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">Persistence</dt>
+            <dd
+              className={`font-medium ${
+                storageHealth ? persistenceTone(storageHealth.persistence) : "text-dim"
+              }`}
+            >
+              {storageHealth
+                ? persistenceLabel(storageHealth.persistence)
+                : "Checking…"}
+            </dd>
+          </div>
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">Usage</dt>
+            <dd
+              className="font-mono text-xs text-ink"
+              title={
+                storageHealth?.quota.usageBytes !== null &&
+                storageHealth?.quota.usageBytes !== undefined
+                  ? formatExactBytes(storageHealth.quota.usageBytes)
+                  : undefined
+              }
+            >
+              {!storageHealth
+                ? "Checking…"
+                : storageHealth.quota.usageBytes !== null
+                  ? formatBytes(storageHealth.quota.usageBytes)
+                  : storageHealth.quota.status === "unsupported"
+                    ? "Unsupported"
+                    : "Unknown"}
+            </dd>
+          </div>
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">Quota</dt>
+            <dd
+              className="font-mono text-xs text-ink"
+              title={
+                storageHealth?.quota.quotaBytes !== null &&
+                storageHealth?.quota.quotaBytes !== undefined
+                  ? formatExactBytes(storageHealth.quota.quotaBytes)
+                  : undefined
+              }
+            >
+              {!storageHealth
+                ? "Checking…"
+                : storageHealth.quota.quotaBytes !== null
+                  ? (() => {
+                      const pct = formatPercentUsed(
+                        storageHealth.quota.usageBytes,
+                        storageHealth.quota.quotaBytes
+                      );
+                      const base = formatBytes(storageHealth.quota.quotaBytes);
+                      return pct ? `${base} (${pct} used)` : base;
+                    })()
+                  : storageHealth.quota.status === "unsupported"
+                    ? "Unsupported"
+                    : "Unknown"}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {storageHealth?.canRequestPersistence &&
+            storageHealth.persistence !== "persisted" && (
+              <Button
+                variant="secondary"
+                disabled={requestingPersist}
+                onClick={() => void handleRequestPersistence()}
+              >
+                {requestingPersist ? "Requesting…" : "Request persistent storage"}
+              </Button>
+            )}
+          <Button variant="secondary" onClick={() => void refreshStorageHealth()}>
+            Refresh
+          </Button>
+        </div>
+
+        {persistNote && (
+          <p aria-live="polite" className="mt-3 text-sm text-dim">
+            {persistNote}
+          </p>
+        )}
+
+        <p className="mt-3 text-xs text-dim">
+          Persistent storage asks the browser not to evict this site&apos;s data
+          automatically, but it is not a guarantee — you or your browser can still clear
+          site data at any time. Always keep your secret-key backup stored safely offline.
+          Bookmarking or installing Nyx can help some browsers grant persistence.
+        </p>
       </Card>
 
       <div className="text-center">
