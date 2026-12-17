@@ -26,5 +26,7 @@ Rules this module must keep:
 - Anchor status is advisory; anything that moved value on-chain is verified
   against Horizon before shown as complete.
 
-Nothing here is wired into the app yet. If you want to help design the
-anchor layer, open a discussion referencing phase 3 of the roadmap.
+Nothing here is wired into the app yet. When implementing anchor clients,
+use the offline mock anchor harness documented in
+[docs/anchors-testing.md](../../docs/anchors-testing.md). If you want to help
+design the anchor layer, open a discussion referencing phase 3 of the roadmap.
