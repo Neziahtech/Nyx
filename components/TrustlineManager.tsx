@@ -14,7 +14,6 @@ import {
 import { isValidAssetCode, isValidIssuer } from "../lib/stellar/validation";
 import {
   validateTrustlineLimit,
-  isUnlimitedTrustlineLimit,
   trustlineLimitReviewCopy,
 } from "../lib/stellar/trustline-limit";
 import { friendlyErrorMessage } from "../lib/errors";
@@ -221,12 +220,9 @@ export function TrustlineManager() {
             onChange={(e) => setLimit(e.target.value)}
             error={fieldErrors.limit}
             disabled
-            hint="Disabled: custom limits are not wired yet (maintainer-gated). This build always creates an unlimited trustline."
+            hint="Disabled: custom limits are not wired yet (maintainer-gated, follow-up #204). This build always creates an unlimited trustline."
           />
-          <p className="text-xs text-dim">
-            Review: {trustlineLimitReviewCopy(limit)}. Raising it later costs a
-            transaction fee but no extra reserve.
-          </p>
+          <p className="text-xs text-dim">Review: {trustlineLimitReviewCopy(limit)}</p>
           {result && <p className="text-sm text-success">{result}</p>}
           {error && <p className="text-sm text-danger">{error}</p>}
           <div>
