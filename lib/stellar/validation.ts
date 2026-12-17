@@ -148,3 +148,73 @@ export function stroopsToAmount(stroops: bigint): string {
   const frac = (stroops % 10_000_000n).toString().padStart(7, "0").replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : `${whole}`;
 }
+
+/**
+ * Maximum amount that can be sent, after leaving the reserve and the network
+ * fee untouched.
+ *
+ * UI-free: pure BigInt stroop math, no floats. For a native XLM payment the
+ * fee is paid in the same asset being sent, so the sendable maximum is
+ * `spendable - fee` (floored at zero). For a custom (issued) asset the fee
+ * is paid in XLM instead, so the asset's own maximum is the full balance and
+ * this helper is not subtracting anything for it — the caller passes the
+ * full balance as `spendable` and handles the XLM-coverage check separately.
+ *
+ * Accepted call shapes (all amounts are decimal strings, at most 7 places;
+ * numbers are coerced to strings):
+ *   spendableAfterFee(spendable, fee)            -> spendable - fee
+ *   spendableAfterFee(total, reserve, fee)        -> total - reserve - fee
+ *   spendableAfterFee({ spendable, fee })
+ *   spendableAfterFee({ balance, reserve, fee })
+ *   spendableAfterFee({ total, reserve, fee })
+ *   spendableAfterFee({ balance, fee })
+ *
+ * A negative result is floored at "0".
+ */
+/** Alias for {@link spendableAfterFee}. */
+export const maxSendableAmount = spendableAfterFee;
+/** Alias for {@link spendableAfterFee}. */
+export const maxAmount = spendableAfterFee;
+/** Alias for {@link spendableAfterFee}. */
+export const spendableMinusFee = spendableAfterFee;
+
+export function spendableAfterFee(...args: unknown[]): string {
+  const toStr = (value: unknown): string =>
+    typeof value === "bigint" ? value.toString() : String(value ?? "").trim();
+
+  let spendableStr: string;
+  let feeStr: string;
+
+  if (args.length === 1 && typeof args[0] === "object" && args[0] !== null) {
+    const o = args[0] as Record<string, unknown>;
+    feeStr = toStr(o.fee);
+    if (o.spendable !== undefined) {
+      spendableStr = toStr(o.spendable);
+    } else if (
+      o.reserve !== undefined &&
+      (o.balance !== undefined || o.total !== undefined)
+    ) {
+      const base = o.balance !== undefined ? o.balance : o.total;
+      spendableStr = stroopsToAmount(
+        toStroops(toStr(base)) - toStroops(toStr(o.reserve))
+      );
+    } else {
+      spendableStr = toStr(o.balance !== undefined ? o.balance : o.total);
+    }
+  } else if (args.length === 2) {
+    spendableStr = toStr(args[0]);
+    feeStr = toStr(args[1]);
+  } else if (args.length === 3) {
+    const totalStr = toStr(args[0]);
+    const reserveStr = toStr(args[1]);
+    feeStr = toStr(args[2]);
+    spendableStr = stroopsToAmount(toStroops(totalStr) - toStroops(reserveStr));
+  } else {
+    throw new TypeError(
+      "spendableAfterFee expects (spendable, fee), (total, reserve, fee), or an options object."
+    );
+  }
+
+  const stroops = toStroops(spendableStr) - toStroops(feeStr);
+  return stroopsToAmount(stroops > 0n ? stroops : 0n);
+}

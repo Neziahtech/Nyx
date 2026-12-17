@@ -48,6 +48,10 @@ you choose, and signs locally.
       memo; account 2 shows it received in muted green.
 - [ ] Available XLM reflects the reserve note (1 XLM base + 0.5 per
       trustline).
+- [ ] **Max** button fills the largest sendable amount (spendable minus fee for
+      XLM; full balance for custom assets, with an XLM-coverage warning when
+      the fee cannot be paid) and submits without an insufficient-balance/fee
+      failure at the quoted fee.
 
 ## 4. Negative send checks
 
