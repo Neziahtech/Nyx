@@ -96,9 +96,15 @@ you choose, and signs locally.
 
 ## 8. Log out and import (backup round-trip)
 
-- [ ] Click **Log out** → confirmation dialog warns the wallet will be
-      deleted; the danger button stays disabled until "I have saved my
-      secret key" is ticked.
+- [ ] Click **Log out** → confirmation dialog names the account, warns
+      the wallet will be deleted from this browser, explains Lock keeps
+      the stored wallet, and the danger button stays disabled until the
+      acknowledgement is ticked. Cancel, Esc, and clicking the backdrop
+      each close it without logging out, and focus returns to **Log out**.
+- [ ] Open **Log out**, tick the acknowledgement, then let auto-lock fire
+      (or lock from another tab) → after unlocking, the dialog is closed,
+      not reopened pre-ticked. Opening **Log out** again starts unticked
+      with the danger button disabled.
 - [ ] Confirm → routed to /create and localStorage no longer has
       `nyx.keystore.v1`.
 - [ ] **Import an existing secret key** with the key saved in step 1 and a
