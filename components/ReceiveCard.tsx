@@ -6,6 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { useWallet } from "./WalletProvider";
+import { useConnectivity } from "./ConnectivityProvider";
 import { stellarConfig, explorerAccountUrl } from "../lib/stellar/config";
 import { BRAND_ROSE, SURFACE_WHITE } from "../lib/theme";
 import { friendlyErrorMessage } from "../lib/errors";
@@ -16,6 +17,7 @@ import { friendlyErrorMessage } from "../lib/errors";
  */
 export function ReceiveCard() {
   const { publicKey } = useWallet();
+  const { snapshot } = useConnectivity();
   const [copied, setCopied] = useState(false);
 
   if (!publicKey) return null; // pre-unlock render; the gate routes locked sessions away
@@ -56,6 +58,16 @@ export function ReceiveCard() {
           View account →
         </a>
       </div>
+      {snapshot.state === "offline" && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="mt-4 rounded-xl border border-blush-200 px-4 py-3 text-xs text-dim"
+        >
+          You are offline. Your address and QR code still work, and you can share them now
+          — the funds will show once you are back online.
+        </p>
+      )}
       <p className="mt-5 rounded-xl bg-blush-100 px-4 py-3 text-xs text-ink">
         Only send <strong>Stellar assets</strong> to this address. Coins from other
         networks (Bitcoin, Ethereum, …) cannot be recovered — the Stellar network is the

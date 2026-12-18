@@ -148,3 +148,31 @@ export function stroopsToAmount(stroops: bigint): string {
   const frac = (stroops % 10_000_000n).toString().padStart(7, "0").replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : `${whole}`;
 }
+
+/**
+ * Parse a validated decimal amount string to BigInt stroops without floats.
+ * Returns `null` when `amount` is not a valid positive <=7-decimal amount.
+ */
+export function parseAmountToStroops(amount: string): bigint | null {
+  if (!isValidAmount(amount)) return null;
+  return toStroops(amount);
+}
+
+/**
+ * Whether `amount` is safe to persist as a draft decimal input: empty, or
+ * digits with an optional fractional part of at most 7 decimal places (no
+ * floats, signs, exponents, or non-ASCII digits).
+ */
+export function isDraftAmountInput(amount: string): boolean {
+  const trimmed = amount.trim();
+  if (trimmed === "") return true;
+  return /^\d+(\.\d{0,7})?$/.test(trimmed);
+}
+
+/**
+ * Detect Stellar secret-key-shaped strings (`S…` base32 runs) so draft and
+ * form persistence can refuse to store accidental secret pastes.
+ */
+export function containsSecretKeyShape(value: string): boolean {
+  return /\bS[A-Z2-7]{20,}\b/.test(value);
+}

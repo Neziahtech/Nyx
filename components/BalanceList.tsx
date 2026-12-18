@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
 import { useWallet } from "./WalletProvider";
+import { useConnectivity } from "./ConnectivityProvider";
 import { compareAmounts, subtractAmounts } from "../lib/stellar/validation";
 import { stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
@@ -25,8 +27,28 @@ const MAX_CONFIRM_POLLS = 6;
  * explained so users know why spendable is lower than total.
  */
 export function BalanceList() {
-  const { balances, reserve, notFunded, publicKey, status, refresh, walletStatus } =
-    useWallet();
+  const {
+    balances,
+    reserve,
+    notFunded,
+    publicKey,
+    status,
+    refresh,
+    walletStatus,
+    fetchedAt,
+  } = useWallet();
+  const { snapshot, checkNow } = useConnectivity();
+  const staleLabel = fetchedAt
+    ? `Balances shown were last updated at ${new Date(fetchedAt).toLocaleTimeString()}.`
+    : "Balances may be out of date.";
+  const connectivityBlocked =
+    snapshot.state === "offline" ||
+    (snapshot.state === "degraded" && snapshot.reason !== "slow");
+  const showStale = status === "error" || connectivityBlocked;
+  const retry = () => {
+    if (snapshot.state !== "online") checkNow();
+    void refresh();
+  };
   const [funding, setFunding] = useState<FundingState>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const aliveRef = useRef(true);
@@ -146,6 +168,29 @@ export function BalanceList() {
         <CardTitle>Balance</CardTitle>
         {status === "loading" && <span className="text-xs text-dim">Refreshing…</span>}
       </div>
+      {showStale && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-3 rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
+        >
+          <p>
+            {status === "error"
+              ? `Could not refresh balances. ${staleLabel}`
+              : `You are offline or Stellar is unreachable. ${staleLabel}`}
+          </p>
+          <div className="mt-2">
+            <Button variant="secondary" onClick={retry} disabled={status === "loading"}>
+              Retry
+            </Button>
+          </div>
+        </div>
+      )}
+      {!showStale && snapshot.state === "degraded" && snapshot.reason === "slow" && (
+        <p role="status" aria-live="polite" className="mb-3 text-sm text-dim">
+          Your connection to Stellar is slow. Balances may take longer to refresh.
+        </p>
+      )}
       {balances.length === 0 && status !== "loading" ? (
         <p className="text-sm text-dim">No assets yet.</p>
       ) : (

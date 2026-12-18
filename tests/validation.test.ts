@@ -3,12 +3,15 @@ import { StrKey } from "@stellar/stellar-sdk";
 
 import {
   compareAmounts,
+  containsSecretKeyShape,
   isAmountWithinBalance,
+  isDraftAmountInput,
   isValidAddress,
   isValidAmount,
   isValidAssetCode,
   isValidIssuer,
   isValidMemo,
+  parseAmountToStroops,
   subtractAmounts,
   toStroops,
   stroopsToAmount,
@@ -158,5 +161,40 @@ describe("exact decimal helpers", () => {
     expect(stroopsToAmount(123_456_789n)).toBe("12.3456789");
     expect(stroopsToAmount(10_000_000n)).toBe("1");
     expect(stroopsToAmount(0n)).toBe("0");
+  });
+
+  it("round-trips 0.0000001 and values beyond Number.MAX_SAFE_INTEGER stroops exactly", () => {
+    expect(parseAmountToStroops("0.0000001")).toBe(1n);
+    expect(stroopsToAmount(1n)).toBe("0.0000001");
+
+    // 9007199254740993n > Number.MAX_SAFE_INTEGER (9007199254740991)
+    const beyondSafe = "900719925.4775809";
+    const stroops = parseAmountToStroops(beyondSafe);
+    expect(stroops).toBe(9_007_199_254_775_809n);
+    expect(stroopsToAmount(stroops!)).toBe(beyondSafe);
+
+    const int64Max = "922337203685.4775807";
+    expect(parseAmountToStroops(int64Max)).toBe(9_223_372_036_854_775_807n);
+    expect(stroopsToAmount(9_223_372_036_854_775_807n)).toBe(int64Max);
+  });
+
+  it("rejects invalid amounts in parseAmountToStroops and draft amount helper", () => {
+    expect(parseAmountToStroops("0")).toBeNull();
+    expect(parseAmountToStroops("1.12345678")).toBeNull();
+    expect(parseAmountToStroops("1e5")).toBeNull();
+
+    expect(isDraftAmountInput("")).toBe(true);
+    expect(isDraftAmountInput("12.")).toBe(true);
+    expect(isDraftAmountInput("0.0000001")).toBe(true);
+    expect(isDraftAmountInput("0.12345678")).toBe(false);
+    expect(isDraftAmountInput("1e5")).toBe(false);
+    expect(isDraftAmountInput("-1")).toBe(false);
+  });
+
+  it("detects Stellar secret-key shapes", () => {
+    const fakeSecret = `S${"A".repeat(55)}`;
+    expect(containsSecretKeyShape(fakeSecret)).toBe(true);
+    expect(containsSecretKeyShape(`memo ${fakeSecret}`)).toBe(true);
+    expect(containsSecretKeyShape(VALID_ADDRESS)).toBe(false);
   });
 });

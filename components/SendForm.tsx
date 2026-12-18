@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { useWallet } from "./WalletProvider";
+import { useConnectivity } from "./ConnectivityProvider";
+import { connectivityGuidance } from "../lib/connectivity";
 import {
   buildSendTransaction,
   estimateFeeXlm,
@@ -18,7 +20,9 @@ import {
   isValidMemo,
   isAmountWithinBalance,
   subtractAmounts,
+  toStroops,
 } from "../lib/stellar/validation";
+import { recordSubmittedTransaction } from "../lib/stellar/tx-tracker";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
 import {
@@ -28,6 +32,19 @@ import {
   resolveFederatedAddress,
   type FederationResolution,
 } from "../lib/stellar/federation";
+import {
+  checkDestinationAccount,
+  clearSendDraft,
+  hasDraftAssetTrustline,
+  isEmptySendDraft,
+  loadSendDraft,
+  parseSendDraft,
+  saveSendDraft,
+  SEND_DRAFT_STORAGE_KEY,
+  transitionSendFlow,
+  type SendFlowEvent,
+  type SendFlowPhase,
+} from "../lib/stellar/draft";
 import { friendlyErrorMessage } from "../lib/errors";
 import { AddressBook } from "./AddressBook";
 import { browserContactStore, type Contact } from "../lib/contacts";
@@ -60,20 +77,40 @@ type FederationLookup =
     }
   | { status: "error"; address: string; epoch: number; message: string };
 
+type DraftNotice = {
+  tone: "restored" | "info" | "warning";
+  text: string;
+};
+
 /** Pause after typing before a federation lookup fires. */
 const FEDERATION_DEBOUNCE_MS = 600;
 
+function makeTabId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `tab-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function parseAssetKey(key: string): { assetCode: string; assetIssuer?: string } {
+  if (key === "native" || !key.includes(":")) {
+    return { assetCode: "native" };
+  }
+  const idx = key.indexOf(":");
+  return {
+    assetCode: key.slice(0, idx),
+    assetIssuer: key.slice(idx + 1) || undefined,
+  };
+}
+
 /**
- * Send flow: form -> validation -> review (with fee estimate) -> in-memory
- * signature from the unlocked session -> Horizon submission -> result with
- * explorer link. Nothing is signed until the user confirms on the review
- * card.
+ * Send flow modelled as an explicit state machine:
+ * editing -> reviewing -> submitting -> confirmed | failed.
  *
- * A `name*domain` destination is resolved via SEP-0002 federation
- * (`lib/stellar/federation.ts`): debounced lookup, an anti-spoof
- * confirmation panel showing the full resolved account and domain, a
- * locked federation memo when one is required, and a re-resolution on
- * entering review that blocks submission if the answer changed.
+ * Non-secret draft fields persist across navigation, reload, and short lock
+ * grace windows; restoring always lands in "editing" (never "reviewing" or
+ * "submitting") and re-runs all validation and read-only account/asset
+ * checks before review is reachable.
  */
 export function SendForm() {
   const {
@@ -82,6 +119,8 @@ export function SendForm() {
     balances,
     reserve,
     status,
+    draftLockExpired,
+    clearDraftLockExpired,
     signAndSubmit,
     friendlyError,
     refresh,
@@ -97,7 +136,11 @@ export function SendForm() {
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [stage, setStage] = useState<"form" | "review" | "sending" | "done">("form");
+  const [phase, setPhase] = useState<SendFlowPhase>("editing");
+  const phaseRef = useRef<SendFlowPhase>("editing");
+  // eslint-disable-next-line react-hooks/refs -- synchronous mirror for guarded transitions
+  phaseRef.current = phase;
+
   const [feeXlm, setFeeXlm] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +148,32 @@ export function SendForm() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [showAddressBook, setShowAddressBook] = useState(false);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+  const { snapshot } = useConnectivity();
+  const guidance = connectivityGuidance(snapshot);
+  const submissionBlocked = guidance.level === "block";
+
+  const [draftNotice, setDraftNotice] = useState<DraftNotice | null>(null);
+  const [needsRevalidation, setNeedsRevalidation] = useState(false);
+  const [revalidating, setRevalidating] = useState(false);
+  const [revalidationReady, setRevalidationReady] = useState(true);
+  const [missingAssetLabel, setMissingAssetLabel] = useState<string | null>(null);
+
+  const [tabId] = useState(makeTabId);
+  const hydratedAccountRef = useRef<string | null>(null);
+  const revisionRef = useRef(0);
+  const submittingRef = useRef(false);
+  const revalidationSeqRef = useRef(0);
+
+  const dispatchPhase = useCallback((event: SendFlowEvent): boolean => {
+    const result = transitionSendFlow(phaseRef.current, event);
+    if (!result.ok) {
+      setError(result.reason);
+      return false;
+    }
+    phaseRef.current = result.next;
+    setPhase(result.next);
+    return true;
+  }, []);
 
   const reloadContacts = () => {
     setContacts(browserContactStore()?.list() ?? []);
@@ -113,6 +182,130 @@ export function SendForm() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(reloadContacts, []);
 
+  // Hydrate persisted draft once per unlocked account (always into "editing").
+  useEffect(() => {
+    if (!publicKey) {
+      hydratedAccountRef.current = null;
+      return;
+    }
+    if (hydratedAccountRef.current === publicKey) return;
+    hydratedAccountRef.current = publicKey;
+
+    if (draftLockExpired) {
+      clearDraftLockExpired();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync lock-expiry notice on mount
+      setDraftNotice({
+        tone: "info",
+        text: "Previous send draft cleared because the wallet remained locked.",
+      });
+      return;
+    }
+
+    const loaded = loadSendDraft({
+      network: stellarConfig.name,
+      account: publicKey,
+    });
+
+    if (loaded.status === "discarded") {
+      setDraftNotice({ tone: "info", text: loaded.message });
+      return;
+    }
+
+    if (loaded.status === "restored") {
+      const { draft } = loaded;
+      revisionRef.current = draft.revision;
+      setDestination(draft.destination);
+      setDestinationEpoch((epoch) => epoch + 1);
+      setAssetKey(
+        draft.assetCode === "native" || !draft.assetIssuer
+          ? "native"
+          : `${draft.assetCode}:${draft.assetIssuer}`
+      );
+      setAmount(draft.amount);
+      setMemo(draft.memoValue);
+      setFieldErrors({});
+      setError(null);
+      setTxHash(null);
+      phaseRef.current = "editing";
+      setPhase("editing");
+      setNeedsRevalidation(true);
+      setRevalidationReady(false);
+      setDraftNotice({
+        tone: "restored",
+        text: "Restored draft — please re-check",
+      });
+    }
+  }, [publicKey, draftLockExpired, clearDraftLockExpired]);
+
+  // Last-writer-wins synchronization when another tab edits or clears the draft.
+  useEffect(() => {
+    if (typeof window === "undefined" || !publicKey) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SEND_DRAFT_STORAGE_KEY) return;
+      if (phaseRef.current === "submitting" || phaseRef.current === "confirmed") return;
+
+      if (event.newValue === null) {
+        setDestination("");
+        setDestinationEpoch((epoch) => epoch + 1);
+        setAssetKey("native");
+        setAmount("");
+        setMemo("");
+        setSelectedContact(null);
+        setLookup(null);
+        setFieldErrors({});
+        setMissingAssetLabel(null);
+        setNeedsRevalidation(false);
+        setRevalidationReady(true);
+        phaseRef.current = "editing";
+        setPhase("editing");
+        setDraftNotice({
+          tone: "info",
+          text: "Draft was cleared or sent in another tab.",
+        });
+        return;
+      }
+
+      const parsed = parseSendDraft(event.newValue, {
+        network: stellarConfig.name,
+        account: publicKey,
+      });
+      if (parsed.status !== "restored") {
+        if (parsed.status === "discarded") {
+          setDraftNotice({ tone: "info", text: parsed.message });
+        }
+        return;
+      }
+      if (parsed.draft.tabId && parsed.draft.tabId === tabId) {
+        return;
+      }
+      const { draft } = parsed;
+      revisionRef.current = draft.revision;
+      setDestination(draft.destination);
+      setDestinationEpoch((epoch) => epoch + 1);
+      setSelectedContact(null);
+      setLookup(null);
+      setAssetKey(
+        draft.assetCode === "native" || !draft.assetIssuer
+          ? "native"
+          : `${draft.assetCode}:${draft.assetIssuer}`
+      );
+      setAmount(draft.amount);
+      setMemo(draft.memoValue);
+      setFieldErrors({});
+      setError(null);
+      phaseRef.current = "editing";
+      setPhase("editing");
+      setNeedsRevalidation(true);
+      setRevalidationReady(false);
+      setDraftNotice({
+        tone: "warning",
+        text: "Draft updated in another tab (last change kept) — please re-check.",
+      });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [publicKey, tabId]);
+
   // Picking a contact fills the full address. The nickname is a label
   // only; review still shows the whole destination for checking.
   const pickContact = (contact: Contact) => {
@@ -120,6 +313,8 @@ export function SendForm() {
     setDestination(contact.address);
     setDestinationEpoch((epoch) => epoch + 1);
     setFieldErrors((errs) => ({ ...errs, destination: "" }));
+    setNeedsRevalidation(false);
+    setRevalidationReady(true);
   };
 
   const assetOptions = useMemo(
@@ -141,22 +336,44 @@ export function SendForm() {
       ? subtractAmounts(selected.balance.total, reserve.totalReserved)
       : (selected?.balance.total ?? "0");
 
+  // Track whether the selected draft asset no longer has a trustline on-chain.
+  useEffect(() => {
+    if (status !== "ready" || !account) return;
+    const { assetCode, assetIssuer } = parseAssetKey(assetKey);
+    if (
+      assetCode !== "native" &&
+      !hasDraftAssetTrustline(assetCode, assetIssuer, balances)
+    ) {
+      const shortIssuer = assetIssuer ? `${assetIssuer.slice(0, 8)}…` : "unknown issuer";
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reflect removed trustline against loaded balances
+      setMissingAssetLabel(`${assetCode} (${shortIssuer})`);
+    } else {
+      setMissingAssetLabel(null);
+    }
+  }, [assetKey, balances, status, account]);
+
   const federated = isFederatedAddress(destination);
   // Derived, not stored: a lookup only counts for the exact input it
   // answered, so editing the destination instantly invalidates any
   // previous resolution and its confirmation.
   const trimmedDestination = destination.trim();
-  const federation: FederationState = !federated
-    ? { status: "idle" }
-    : lookup && lookup.address === trimmedDestination && lookup.epoch === destinationEpoch
-      ? lookup.status === "resolved"
-        ? {
-            status: "resolved",
-            resolution: lookup.resolution,
-            confirmed: lookup.confirmed,
-          }
-        : { status: "error", address: lookup.address, message: lookup.message }
-      : { status: "resolving", address: trimmedDestination };
+  const federation: FederationState = useMemo(
+    () =>
+      !federated
+        ? { status: "idle" }
+        : lookup &&
+            lookup.address === trimmedDestination &&
+            lookup.epoch === destinationEpoch
+          ? lookup.status === "resolved"
+            ? {
+                status: "resolved",
+                resolution: lookup.resolution,
+                confirmed: lookup.confirmed,
+              }
+            : { status: "error", address: lookup.address, message: lookup.message }
+          : { status: "resolving", address: trimmedDestination },
+    [federated, lookup, trimmedDestination, destinationEpoch]
+  );
   const resolution = federation.status === "resolved" ? federation.resolution : null;
   // A memo demanded by federation is applied and locked: dropping it can
   // lose funds at exchanges/anchors, so it cannot be edited away while
@@ -212,7 +429,7 @@ export function SendForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destination]);
 
-  const validateFields = (): boolean => {
+  const validateFields = useCallback((): boolean => {
     const errs: Record<string, string> = {};
     if (federated) {
       // A federated destination is only usable once resolved, confirmed
@@ -234,6 +451,13 @@ export function SendForm() {
       errs.destination =
         "Enter a valid Stellar account address (starts with G, 56 characters), or a federated name*domain address.";
     }
+
+    const { assetCode, assetIssuer } = parseAssetKey(assetKey);
+    if (!hasDraftAssetTrustline(assetCode, assetIssuer, balances)) {
+      errs.asset =
+        "Selected asset no longer has a trustline or balance on this account. Choose another asset or add the trustline first.";
+    }
+
     if (!isValidAmount(amount)) {
       errs.amount = "Enter a positive amount with at most 7 decimal places.";
     } else if (!isAmountWithinBalance(amount, spendable)) {
@@ -244,7 +468,85 @@ export function SendForm() {
     }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
-  };
+  }, [
+    amount,
+    assetKey,
+    balances,
+    destination,
+    federated,
+    federation,
+    federationMemo,
+    memo,
+    spendable,
+  ]);
+
+  // On restore, automatically re-run validation and read-only account/asset
+  // checks before enabling review.
+  useEffect(() => {
+    if (!needsRevalidation || status !== "ready" || !account) return;
+    const seq = ++revalidationSeqRef.current;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mark revalidation in progress
+    setRevalidating(true);
+    setRevalidationReady(false);
+
+    const fieldsOk = validateFields();
+    const trimmed = destination.trim();
+    const shouldCheckAccount = !isFederatedAddress(trimmed) && isValidAddress(trimmed);
+
+    if (!shouldCheckAccount) {
+      setRevalidating(false);
+      setRevalidationReady(fieldsOk);
+      setNeedsRevalidation(false);
+      return;
+    }
+
+    void checkDestinationAccount(trimmed).then((check) => {
+      if (revalidationSeqRef.current !== seq) return;
+      if (check.status !== "exists") {
+        setFieldErrors((prev) => ({ ...prev, destination: check.message }));
+        setRevalidationReady(false);
+      } else {
+        setRevalidationReady(fieldsOk);
+      }
+      setRevalidating(false);
+      setNeedsRevalidation(false);
+    });
+  }, [needsRevalidation, status, account, destination, validateFields]);
+
+  // Persist non-secret draft fields while editing.
+  useEffect(() => {
+    if (!publicKey || hydratedAccountRef.current !== publicKey) return;
+    if (phase !== "editing") return;
+
+    const { assetCode, assetIssuer } = parseAssetKey(assetKey);
+    if (isEmptySendDraft({ destination, assetCode, amount, memoValue: memo })) {
+      clearSendDraft();
+      return;
+    }
+
+    const nextRevision = revisionRef.current + 1;
+    revisionRef.current = nextRevision;
+    const saved = saveSendDraft(
+      {
+        network: stellarConfig.name,
+        account: publicKey,
+        destination,
+        assetCode,
+        assetIssuer,
+        amount,
+        memoType: memo.length > 0 ? "text" : "none",
+        memoValue: memo,
+        tabId,
+      },
+      { revision: nextRevision }
+    );
+    if (!saved.ok && saved.reason === "secret-rejected") {
+      setDraftNotice({
+        tone: "warning",
+        text: saved.message,
+      });
+    }
+  }, [publicKey, phase, destination, assetKey, amount, memo, tabId]);
 
   /**
    * Re-resolve a confirmed federated destination and compare against what
@@ -271,7 +573,7 @@ export function SendForm() {
       setError(
         "The federation lookup could not be re-checked, so this payment is blocked until it succeeds."
       );
-      setStage("form");
+      dispatchPhase({ type: "VALIDATION_FAILED" });
       return false;
     }
     if (resolutionChanged(confirmed, fresh)) {
@@ -285,7 +587,7 @@ export function SendForm() {
       setError(
         `The account for ${fresh.federatedAddress} changed since you confirmed it. Check the new account carefully and confirm again before sending.`
       );
-      setStage("form");
+      dispatchPhase({ type: "VALIDATION_FAILED" });
       return false;
     }
     setLookup({
@@ -300,11 +602,24 @@ export function SendForm() {
 
   const goToReview = async () => {
     setError(null);
+    if (revalidating || !revalidationReady) return;
+    if (submissionBlocked) {
+      setError(guidance.message);
+      return;
+    }
     if (!validateFields()) return;
     // Freshness is enforced here, not just at typing time: re-resolve on
     // entering review and block if the answer moved since confirmation.
     if (!(await recheckFederation())) return;
-    setStage("review");
+
+    const resolvedDest = resolution ? resolution.accountId : destination.trim();
+    const destCheck = await checkDestinationAccount(resolvedDest);
+    if (destCheck.status !== "exists") {
+      setFieldErrors((prev) => ({ ...prev, destination: destCheck.message }));
+      return;
+    }
+
+    if (!dispatchPhase({ type: "ENTER_REVIEW", canEnterReview: true })) return;
     try {
       setFeeXlm(estimateFeeXlm(1, await fetchBaseFee()));
     } catch (e) {
@@ -315,9 +630,13 @@ export function SendForm() {
   };
 
   const confirmSend = async () => {
-    if (!account || !publicKey) return;
+    if (!account || !publicKey || submittingRef.current) return;
+    if (submissionBlocked) {
+      setError(guidance.message);
+      return;
+    }
     if (!validateFields()) {
-      setStage("form");
+      dispatchPhase({ type: "VALIDATION_FAILED" });
       return;
     }
     // Cache expiry forces re-resolution rather than indefinite trust: if
@@ -331,7 +650,15 @@ export function SendForm() {
     ) {
       return;
     }
-    setStage("sending");
+    if (phaseRef.current === "failed") {
+      if (!dispatchPhase({ type: "RETRY_REVIEW" })) return;
+    }
+    if (
+      !dispatchPhase({ type: "START_SUBMIT", canSubmit: Boolean(account && publicKey) })
+    ) {
+      return;
+    }
+    submittingRef.current = true;
     setError(null);
     try {
       const asset = selected?.balance;
@@ -351,7 +678,7 @@ export function SendForm() {
         setError(
           `The network fee changed to ${liveFee} XLM. Review the new fee and confirm again.`
         );
-        setStage("review");
+        dispatchPhase({ type: "SUBMIT_FAILED" });
         return;
       }
 
@@ -369,8 +696,25 @@ export function SendForm() {
         baseFee: baseFee?.toString(),
       });
       const hash = await signAndSubmit(tx);
+      clearSendDraft();
+      setDraftNotice(null);
+      // Record the public hash and payment intent so the tracker can follow it
+      // across reloads; never stores XDR, keys, or session data.
+      try {
+        recordSubmittedTransaction({
+          hash,
+          network: stellarConfig.name,
+          account: publicKey,
+          destination: resolution ? resolution.accountId : destination.trim(),
+          assetCode: asset.assetCode,
+          assetIssuer: asset.assetIssuer,
+          amountStroops: toStroops(amount.trim()).toString(),
+        });
+      } catch {
+        // Tracking is best-effort and must never fail a submitted payment.
+      }
       setTxHash(hash);
-      setStage("done");
+      dispatchPhase({ type: "SUBMIT_SUCCEEDED" });
       // Rate-limited balance refresh (never faster than 10s).
       if (Date.now() - lastRefresh > MIN_REFRESH_INTERVAL_MS) {
         setLastRefresh(Date.now());
@@ -382,11 +726,14 @@ export function SendForm() {
       // tab or a payment that landed first). Re-read it so the retry works.
       if (e instanceof SequenceConflictError) void refresh();
       setError(friendlyError(e));
-      setStage("review");
+      dispatchPhase({ type: "SUBMIT_FAILED" });
+    } finally {
+      submittingRef.current = false;
     }
   };
 
   const reset = () => {
+    clearSendDraft();
     setDestination("");
     setSelectedContact(null);
     federationRequest.current += 1;
@@ -395,12 +742,20 @@ export function SendForm() {
     setMemo("");
     setAssetKey("native");
     setFieldErrors({});
+    setMissingAssetLabel(null);
+    setNeedsRevalidation(false);
+    setRevalidationReady(true);
+    setDraftNotice(null);
     setTxHash(null);
     setError(null);
-    setStage("form");
+    dispatchPhase({ type: "RESET" });
   };
 
-  if (stage === "done" && txHash) {
+  const discardDraft = () => {
+    reset();
+  };
+
+  if (phase === "confirmed" && txHash) {
     return (
       <Card className="mx-auto max-w-md text-center">
         <CardTitle>Payment sent</CardTitle>
@@ -425,7 +780,7 @@ export function SendForm() {
     );
   }
 
-  if (stage === "review" || stage === "sending") {
+  if (phase === "reviewing" || phase === "submitting" || phase === "failed") {
     return (
       <Card className="mx-auto max-w-md">
         <CardTitle>Review payment</CardTitle>
@@ -443,8 +798,7 @@ export function SendForm() {
                     resolved via {resolution.domain}
                   </span>
                 </>
-              ) : selectedContact &&
-                selectedContact.address === destination.trim() ? (
+              ) : selectedContact && selectedContact.address === destination.trim() ? (
                 <>
                   <span className="font-sans text-sm">{selectedContact.nickname}</span>
                   <br />
@@ -481,17 +835,33 @@ export function SendForm() {
             <dd className="text-ink">{feeXlm ? `${feeXlm} XLM` : "unknown"}</dd>
           </div>
         </dl>
-        {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+        {guidance.message && (
+          <p
+            role="status"
+            aria-live="polite"
+            className={`mt-3 text-sm ${submissionBlocked ? "text-danger" : "text-dim"}`}
+          >
+            {guidance.message}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
+          </p>
+        )}
         <div className="mt-5 flex gap-3">
           <Button
             variant="secondary"
-            onClick={() => setStage("form")}
-            disabled={stage === "sending"}
+            onClick={() => dispatchPhase({ type: "BACK_TO_EDIT" })}
+            disabled={phase === "submitting"}
           >
             Back
           </Button>
-          <Button onClick={() => void confirmSend()} disabled={stage === "sending"}>
-            {stage === "sending"
+          <Button
+            onClick={() => void confirmSend()}
+            disabled={phase === "submitting" || submissionBlocked}
+          >
+            {phase === "submitting"
               ? "Signing and submitting…"
               : `Confirm and send on ${stellarConfig.name}`}
           </Button>
@@ -505,9 +875,47 @@ export function SendForm() {
     );
   }
 
+  const hasAnyInput = !isEmptySendDraft({
+    destination,
+    assetCode: parseAssetKey(assetKey).assetCode,
+    amount,
+    memoValue: memo,
+  });
+
   return (
     <Card>
-      <CardTitle>Send on {stellarConfig.name}</CardTitle>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <CardTitle>Send on {stellarConfig.name}</CardTitle>
+        {hasAnyInput && (
+          <Button variant="ghost" onClick={discardDraft}>
+            Discard draft
+          </Button>
+        )}
+      </div>
+
+      {draftNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
+            draftNotice.tone === "restored"
+              ? "border-blush-300 bg-blush-100 text-ink"
+              : draftNotice.tone === "warning"
+                ? "border-danger/30 bg-danger/5 text-danger"
+                : "border-blush-200 bg-blush-50 text-dim"
+          }`}
+        >
+          <span>{draftNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setDraftNotice(null)}
+            className="text-xs font-medium text-blush-600 hover:text-blush-700"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col gap-4">
         <Input
           label="Destination address"
@@ -517,6 +925,9 @@ export function SendForm() {
           onChange={(e) => {
             setDestination(e.target.value);
             setDestinationEpoch((epoch) => epoch + 1);
+            setFieldErrors((errs) => ({ ...errs, destination: "" }));
+            setNeedsRevalidation(false);
+            setRevalidationReady(true);
             if (selectedContact && e.target.value.trim() !== selectedContact.address) {
               setSelectedContact(null);
             }
@@ -548,10 +959,7 @@ export function SendForm() {
               ))}
             </select>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => setShowAddressBook((open) => !open)}
-          >
+          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
             {showAddressBook ? "Close address book" : "Address book"}
           </Button>
           {selectedContact && selectedContact.address === destination.trim() && (
@@ -625,23 +1033,41 @@ export function SendForm() {
           <select
             id="asset"
             value={assetKey}
-            onChange={(e) => setAssetKey(e.target.value)}
+            onChange={(e) => {
+              setAssetKey(e.target.value);
+              setFieldErrors((errs) => ({ ...errs, asset: "" }));
+              setNeedsRevalidation(false);
+              setRevalidationReady(true);
+            }}
             className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
           >
             {assetOptions.length === 0 && <option value="native">XLM (lumens)</option>}
+            {missingAssetLabel && (
+              <option value={assetKey}>{missingAssetLabel} — missing trustline</option>
+            )}
             {assetOptions.map((o) => (
               <option key={o.key} value={o.key}>
                 {o.label} ({o.balance.total})
               </option>
             ))}
           </select>
+          {fieldErrors.asset && (
+            <p role="alert" className="text-xs text-danger">
+              {fieldErrors.asset}
+            </p>
+          )}
         </div>
         <Input
           label="Amount"
           placeholder="0.0000000"
           inputMode="decimal"
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={(e) => {
+            setAmount(e.target.value);
+            setFieldErrors((errs) => ({ ...errs, amount: "" }));
+            setNeedsRevalidation(false);
+            setRevalidationReady(true);
+          }}
           error={fieldErrors.amount}
           hint={`Spendable: ${spendable}`}
         />
@@ -649,7 +1075,12 @@ export function SendForm() {
           label={federationMemo ? "Memo (required by federation)" : "Memo (optional)"}
           placeholder="Up to 28 bytes"
           value={effectiveMemo}
-          onChange={(e) => setMemo(e.target.value)}
+          onChange={(e) => {
+            setMemo(e.target.value);
+            setFieldErrors((errs) => ({ ...errs, memo: "" }));
+            setNeedsRevalidation(false);
+            setRevalidationReady(true);
+          }}
           error={fieldErrors.memo}
           disabled={Boolean(federationMemo)}
           hint={
@@ -658,14 +1089,38 @@ export function SendForm() {
               : undefined
           }
         />
-        {error && stage === "form" && <p className="text-sm text-danger">{error}</p>}
-        <div>
+        {guidance.message && (
+          <p
+            role="status"
+            aria-live="polite"
+            className={`text-sm ${submissionBlocked ? "text-danger" : "text-dim"}`}
+          >
+            {guidance.message}
+          </p>
+        )}
+        {error && phase === "editing" && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             onClick={() => void goToReview()}
-            disabled={status === "loading" || !account}
+            disabled={
+              status === "loading" ||
+              !account ||
+              revalidating ||
+              !revalidationReady ||
+              submissionBlocked
+            }
           >
-            Review payment
+            {revalidating ? "Checking draft…" : "Review payment"}
           </Button>
+          {!revalidating && !revalidationReady && status === "ready" && (
+            <Button variant="secondary" onClick={() => setNeedsRevalidation(true)}>
+              Re-check draft
+            </Button>
+          )}
         </div>
       </div>
     </Card>

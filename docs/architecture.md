@@ -32,6 +32,7 @@ lives in `app/` and `components/` and holds no business logic.
 │   streampay.ts  read-only StreamPay stream viewer  │
 │   federation.ts SEP-0002 name*domain resolution    │
 │   validation.ts input checks, exact decimals       │
+│   draft.ts      resumable send-draft & state machine│
 ├────────────────────────────────────────────────────┤
 │ lib/env.ts      startup schema validation          │
 │ @stellar/stellar-sdk (Web Crypto for keystore)     │
@@ -65,6 +66,46 @@ lives in `app/` and `components/` and holds no business logic.
    recipient must add a trustline first.
 7. The dashboard refreshes (rate-limited to ≥10s between polls) and the
    history list re-fetches the first page.
+
+## Send flow state machine and resumable drafts
+
+`components/SendForm.tsx` models sending as an explicit guarded state machine
+defined in `lib/stellar/draft.ts`. Restoring a draft from `localStorage`
+(`nyx.send_draft.v1`) always enters `editing` — never `reviewing` or
+`submitting` — and re-runs validation and read-only account/asset checks before
+review becomes reachable.
+
+```mermaid
+stateDiagram-v2
+  [*] --> editing : mount / restore draft
+  editing --> reviewing : ENTER_REVIEW [valid fields + trustline + destination]
+  reviewing --> editing : BACK_TO_EDIT / EDIT / VALIDATION_FAILED / DISCARD_DRAFT
+  reviewing --> submitting : START_SUBMIT [unlocked + validated]
+  submitting --> confirmed : SUBMIT_SUCCEEDED [clear draft]
+  submitting --> failed : SUBMIT_FAILED
+  failed --> reviewing : RETRY_REVIEW
+  failed --> editing : BACK_TO_EDIT / EDIT / DISCARD_DRAFT
+  confirmed --> editing : RESET
+```
+
+| From         | Event                                                           | Guard                     | To           | Notes                                                                 |
+| ------------ | --------------------------------------------------------------- | ------------------------- | ------------ | --------------------------------------------------------------------- |
+| `editing`    | `RESTORE_DRAFT` / `EDIT` / `DISCARD_DRAFT` / `RESET`            | —                         | `editing`    | Non-secret draft fields only                                          |
+| `editing`    | `ENTER_REVIEW`                                                  | `canEnterReview === true` | `reviewing`  | Requires passing field, trustline, federation, and destination checks |
+| `reviewing`  | `BACK_TO_EDIT` / `EDIT` / `VALIDATION_FAILED` / `DISCARD_DRAFT` | —                         | `editing`    | Nothing signed yet                                                    |
+| `reviewing`  | `START_SUBMIT`                                                  | `canSubmit === true`      | `submitting` | Single-flight submit guard; blocks duplicate clicks                   |
+| `submitting` | `SUBMIT_SUCCEEDED`                                              | —                         | `confirmed`  | Clears persisted draft immediately                                    |
+| `submitting` | `SUBMIT_FAILED`                                                 | —                         | `failed`     | Preserves review context with plain-language error                    |
+| `failed`     | `RETRY_REVIEW`                                                  | —                         | `reviewing`  | Re-checks validity before any retry submit                            |
+| `failed`     | `BACK_TO_EDIT` / `EDIT` / `DISCARD_DRAFT`                       | —                         | `editing`    | User edits or discards                                                |
+| `confirmed`  | `RESET`                                                         | —                         | `editing`    | Starts fresh with empty fields                                        |
+
+Persistence invariants:
+
+- Only non-secret fields (`version`, `network`, `account`, `destination`, `assetCode`, optional `assetIssuer`, decimal-string `amount`, `memoType: "none" | "text"`, `memoValue`, `updatedAt`, `revision`, `tabId`) are written. Secret keys, passwords, seeds, session material, signed XDR, and built transactions are rejected and never written.
+- Unsupported memo types (`hash`, `return`, `id`) are rejected from persistence rather than silently coerced.
+- Drafts expire after 30 minutes (`SEND_DRAFT_MAX_AGE_MS`), or after 2 minutes (`SEND_DRAFT_LOCK_GRACE_MS`) when the wallet stays locked (`nyx.wallet_locked_at.v1`), and are cleared immediately on success, explicit discard, network mismatch, account mismatch, or logout.
+- Concurrent tabs editing the same draft follow explicit last-writer-wins synchronization via the `storage` event, forcing return to `editing`, revalidation, and a visible notice.
 
 ## Key invariants
 

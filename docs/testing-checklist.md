@@ -309,3 +309,141 @@ go; asset search must only ever call the configured Horizon `/assets`.
 - [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
+
+## 18. Resumable send drafts (issue #36)
+
+- [ ] **Reload mid-draft**: enter destination, asset, decimal amount (e.g.
+      `0.0000001`), and memo on `/send`, then reload (F5) and unlock within the
+      2-minute lock grace window → `/send` opens in **editing** (never
+      review/submitting), restores all fields, displays **"Restored draft —
+      please re-check"**, and re-runs validation/account/asset checks before
+      **Review payment** enables.
+- [ ] **Lock/unlock past grace window**: fill a draft, click **Lock** (or wait
+      for auto-lock), wait >2 minutes, then unlock and visit `/send` → draft is
+      cleared with a non-blocking notice and no submittable tx is resurrected.
+- [ ] **Network banner state & wrong-network draft**: verify `NetworkBanner`
+      shows `testnet`; planting a `mainnet` draft under `nyx.send_draft.v1` and
+      opening `/send` discards it with a non-blocking notice, not a crash.
+- [ ] **Corrupt / expired / wrong-version draft**: plant corrupt JSON, an old
+      schema version, or an expired `updatedAt` in `nyx.send_draft.v1` → `/send`
+      discards it cleanly with a non-blocking notice.
+- [ ] **Explicit discard & successful-send clearing**: clicking **Discard draft**
+      clears fields and removes `nyx.send_draft.v1` from `localStorage`;
+      completing a send clears `nyx.send_draft.v1` immediately on confirmation.
+- [ ] **Multi-tab & missing trustline/destination**: editing in a second tab
+      updates the first tab into **editing** with a visible notice; drafting an
+      untrusted asset or an unfunded/merged destination blocks **Review payment**
+      with an inline explanation.
+
+## 21. Anchor flow shell, recovery, and accessibility (issue #61)
+
+Automated coverage is `tests/anchors-flow.test.tsx` (neutral registry and
+capabilities, pre-checks, announcement throttle, SEP-38 indicative quotes,
+SEP-6 API client, and component tests for the SEP-24 journey, SEP-6 path,
+reload recovery, duplicate-start guard, anchor-down recovery, validation
+error summary, and account switch). Fixtures use generic example domains; no
+partner is named. The manual pass below needs a keyboard and a narrow
+viewport (DevTools device toolbar).
+
+- [ ] **/anchors** shows the step indicator (`1. Details & quote` … `4. Track
+status`), a **Testnet preview** badge on testnet, and a neutral anchor
+      list with capabilities (SEP-24 / SEP-6 / SEP-38 draft) and no ranking.
+- [ ] Withdraw/deposit with an issued asset and no trustline → a plain-language
+      trustline blocker with an **Add a trustline →** link appears **before**
+      any authentication request; Start is disabled. Low spendable XLM shows
+      the reserve blocker with a **Receive XLM →** link.
+- [ ] Enter an amount and choose **Get indicative quote** → the panel is
+      labelled **Indicative quote (SEP-38 draft)** with sell/buy amounts,
+      price, and expiry; a quote failure shows a safe message and still lets
+      you continue.
+- [ ] Start a SEP-24 deposit → step moves to "You are leaving Nyx" with the
+      anchor transaction id. **Back** returns to details; the pending record
+      is still listed and Start is blocked by the duplicate-start guard
+      (Resume / Check status / Dismiss still work).
+- [ ] Reload the page at any step → pending transactions appear under
+      **Anchor sessions on this device** with Resume, Check status, and
+      Dismiss; a record started with a different account shows a notice and
+      its Resume/Check status buttons are disabled.
+- [ ] With an anchor configured for SEP-6, choose **API (SEP-6)** and start →
+      the transfer id is saved and shown; **Check status** updates it and a
+      terminal status marks it returned and scrubs any stored URL.
+- [ ] Block the anchor's transfer endpoint, then start from details → the
+      error is shown, the flow returns to details with no record created, and
+      retrying recovers.
+- [ ] Enter an invalid amount (`0`, 8 decimals) and a 29-byte memo → error
+      summary at the top lists both messages as links to the fields, receives
+      focus, and Enter on a link moves to that field.
+- [ ] Keyboard only: Tab through anchor choice, direction, asset, protocol,
+      amount, quote, memo, Start; focus moves to the step heading on each
+      stage change; stage and status changes are announced via a polite
+      live region and repeated status checks are throttled; works at 360px
+      width with no horizontal scroll.
+- [ ] Switch account mid-flow (log out/unlock another key in another tab) →
+      the flow resets to step 1 and pending transactions stay tied to the
+      original account.
+
+## 20. Connectivity and degraded-network UX (issue #80)
+
+Automated coverage is `tests/connectivity.test.ts` (probe classification,
+captive-portal rejection, probe timeout, debounce, rapid toggling, stop on
+lock/hidden, user-triggered check, submission guidance). The manual pass below
+uses DevTools → Network → Offline and throttling.
+
+- [ ] While unlocked, the banner shows **Online** and the `/status`
+      Connectivity card shows state, last checked time, and latency. Only the
+      configured Horizon root is requested (check DevTools → Network); no
+      third-party hosts are contacted.
+- [ ] DevTools → Offline: within ~1–2 seconds the banner shows **Offline** and
+      dashboard/history show a stale notice with the last-updated time and a
+      **Retry** button. Receive still shows the address and QR code, with an
+      offline note.
+- [ ] Toggle Offline on and back on quickly (<1s): no offline banner flash.
+- [ ] Send and Trustlines are disabled with a plain-language reason while
+      offline; the reason is announced politely and focus does not move.
+- [ ] Throttle to Slow 3G: a probe above the slow threshold shows **Degraded —
+      slow connection**, Send/Trustlines show a warning but stay usable.
+- [ ] Block the Horizon host (or simulate timeout): banner and `/status` show
+      **Degraded**, and **Check again** triggers a fresh probe. While sending,
+      the button shows progress, a timeout shows an honest error with retry,
+      and no duplicate submission is made automatically.
+- [ ] Lock the wallet: probing stops (no Horizon requests in DevTools) and the
+      banner says connectivity is paused while locked. Hide the tab: probing
+      stops until the tab is visible again.
+- [ ] Screen readers: state changes are announced via a polite live region,
+      and keyboard focus is never moved by a connectivity change.
+
+## 19. Pending-transaction tracker (issue #44)
+
+Automated coverage is `tests/tx-tracker.test.ts` (mocked Horizon responses for
+success, failure with result codes, not-found-yet with backoff, transient
+errors, full-window unknown, expiry/retention/cap, dedupe, network filtering,
+and history reconciliation). Manual testnet pass below.
+
+- [ ] Send a small testnet payment from `/send`; after success open `/status`:
+      the **Submitted transactions** card lists the hash as **pending** (or
+      already **confirmed** if the network finalized quickly) with amount,
+      asset, and a shortened destination.
+- [ ] Reload the browser immediately after submitting: the tracker entry
+      survives, polling resumes, and the entry resolves to **confirmed**.
+- [ ] Dashboard Activity shows the payment exactly once, linked to its hash
+      (not missing while history lags, not duplicated when history catches up).
+      Once history contains the hash, the tracker entry is retired and the
+      status card no longer lists it.
+- [ ] Deliberately submit a failing testnet payment (e.g. send a custom asset
+      to an account without a trustline): the tracker resolves it to **failed**
+      and shows plain-language text with a next step (for example, "The
+      recipient does not have a trustline…"), with no raw XDR.
+- [ ] Stop the tracker with **Dismiss** / **Stop tracking** and confirm the
+      entry is gone from storage (`nyx.tx_tracker.v1` in localStorage).
+- [ ] Simulate a hash that never appears (or block Horizon transaction lookups
+      in DevTools): after the tracking window the entry becomes **unknown —
+      check explorer** with a working **Copy hash** button, not "failed".
+- [ ] Switch network config (testnet ↔ mainnet build): tracker entries for the
+      other network are not listed and their hashes are never polled against
+      the wrong Horizon.
+- [ ] Lock the wallet while an entry is pending: polling stops (no Horizon
+      requests in DevTools); unlocking resumes tracking.
+- [ ] Confirm localStorage `nyx.tx_tracker.v1` contains only hash, network,
+      account, destination, asset, stroops amount, timestamps, and poll state —
+      no secret key, seed, password, session material, signed XDR, or builder
+      output.
