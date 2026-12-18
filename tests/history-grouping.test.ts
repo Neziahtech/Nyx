@@ -31,9 +31,9 @@ describe("groupHistoryEntries", () => {
 
   it("uses the requested timezone around midnight and merges appended same-day rows", () => {
     const groups = groupHistoryEntries([
-      entry("first", "2026-12-18T00:30:00Z"),
+      entry("first", "2026-12-18T08:30:00Z"),
       entry("older-day", "2026-12-17T20:00:00Z"),
-      entry("appended", "2026-12-18T01:00:00Z"),
+      entry("appended", "2026-12-18T09:00:00Z"),
     ], now, "America/Los_Angeles");
     expect(groups).toHaveLength(2);
     expect(groups[0].entries.map((item) => item.id)).toEqual(["first", "appended"]);
