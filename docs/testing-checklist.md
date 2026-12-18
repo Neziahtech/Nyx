@@ -309,3 +309,28 @@ go; asset search must only ever call the configured Horizon `/assets`.
 - [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
+
+## 18. Resumable send drafts (issue #36)
+
+- [ ] **Reload mid-draft**: enter destination, asset, decimal amount (e.g.
+      `0.0000001`), and memo on `/send`, then reload (F5) and unlock within the
+      2-minute lock grace window → `/send` opens in **editing** (never
+      review/submitting), restores all fields, displays **"Restored draft —
+      please re-check"**, and re-runs validation/account/asset checks before
+      **Review payment** enables.
+- [ ] **Lock/unlock past grace window**: fill a draft, click **Lock** (or wait
+      for auto-lock), wait >2 minutes, then unlock and visit `/send` → draft is
+      cleared with a non-blocking notice and no submittable tx is resurrected.
+- [ ] **Network banner state & wrong-network draft**: verify `NetworkBanner`
+      shows `testnet`; planting a `mainnet` draft under `nyx.send_draft.v1` and
+      opening `/send` discards it with a non-blocking notice, not a crash.
+- [ ] **Corrupt / expired / wrong-version draft**: plant corrupt JSON, an old
+      schema version, or an expired `updatedAt` in `nyx.send_draft.v1` → `/send`
+      discards it cleanly with a non-blocking notice.
+- [ ] **Explicit discard & successful-send clearing**: clicking **Discard draft**
+      clears fields and removes `nyx.send_draft.v1` from `localStorage`;
+      completing a send clears `nyx.send_draft.v1` immediately on confirmation.
+- [ ] **Multi-tab & missing trustline/destination**: editing in a second tab
+      updates the first tab into **editing** with a visible notice; drafting an
+      untrusted asset or an unfunded/merged destination blocks **Review payment**
+      with an inline explanation.

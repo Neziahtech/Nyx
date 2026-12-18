@@ -106,3 +106,59 @@ export function hasKeystore(): boolean {
 export function deleteKeystore(): void {
   storage().removeItem(KEYSTORE_STORAGE_KEY);
 }
+
+/** Minimal Storage interface for non-secret persistence modules and tests. */
+export type NonSecretStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Non-secret timestamp recorded when a session locks, for draft grace-window checks. */
+export const WALLET_LOCKED_AT_KEY = "nyx.wallet_locked_at.v1";
+
+/** Return browser localStorage when available, or null in SSR/restricted contexts. */
+export function getNonSecretStorage(): NonSecretStorage | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Record when the wallet locked (non-secret epoch ms) for draft grace-window expiry. */
+export function recordWalletLockedAt(
+  nowMs: number = Date.now(),
+  backend: NonSecretStorage | null = getNonSecretStorage()
+): void {
+  if (!backend || !Number.isFinite(nowMs)) return;
+  try {
+    backend.setItem(WALLET_LOCKED_AT_KEY, String(Math.floor(nowMs)));
+  } catch {
+    // Private mode / quota exceeded: failing to record lock time degrades safely.
+  }
+}
+
+/** Read the recorded lock timestamp, or null when missing or malformed. */
+export function loadWalletLockedAt(
+  backend: NonSecretStorage | null = getNonSecretStorage()
+): number | null {
+  if (!backend) return null;
+  try {
+    const raw = backend.getItem(WALLET_LOCKED_AT_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Clear the recorded lock timestamp (e.g. on unlock or logout). */
+export function clearWalletLockedAt(
+  backend: NonSecretStorage | null = getNonSecretStorage()
+): void {
+  if (!backend) return;
+  try {
+    backend.removeItem(WALLET_LOCKED_AT_KEY);
+  } catch {
+    // Ignore storage errors on cleanup.
+  }
+}
