@@ -211,3 +211,129 @@ Nyx gains stream visibility with zero new signing surface. The cost is a
 deep-link hop to claim, and a viewer whose paused-stream accrual is only
 as exact as the contract's public getters allow. Both are preferable to a
 half-reviewed claim path in a self-custody wallet.
+
+## Read-only market data: orderbook (#48) and swap quotes (#49)
+
+- `lib/stellar/orderbook.ts` fetches Horizon's aggregated orderbook for a
+  held/trusted pair. Prices remain exact rationals (`price_r`), amounts
+  BigInt stroops; spread and spread-%-of-mid are rational math, rendered
+  rounded half-up at 7 decimals. Level cap: 200 requested, 50 rendered
+  per side, truncation counted and labelled. Empty and one-sided books
+  are explicit states. The `/market` UI polls visibility-aware (paused
+  hidden/locked), labels freshness/staleness, shows full issuers, keeps
+  the pair in the URL, and carries indicative-only copy (testnet wash /
+  self-trade levels are not trustworthy liquidity). No offers are placed
+  or cancelled.
+- `lib/stellar/paths.ts` quotes via Horizon strict-send/strict-receive
+  path-finding. Effective rate is an exact rational; quotes expire after
+  15s and requote; input changes invalidate stale quotes visibly; rapid
+  changes can never display a quote for stale inputs (request token).
+  No-path, untrusted-intermediate-only, and destination-without-trustline
+  are distinct states; unaffordable strict-receive quotes still show,
+  marked. Liquidity-pool-share hops are excluded and counted (they are
+  not code+issuer assets a Nyx user can trust); muxed accounts do not
+  appear as path assets. There is no execution button.
+
+## ADR — Path-payment signing is maintainer work; quotes ship read-only
+
+- **Status:** proposed (Wave 12, issue #49)
+- **Date:** 2026-12-18
+
+### Context
+
+Converting between assets is the most requested wallet capability after
+payments, but constructing/signing path payments touches the same risk
+class as other transaction builders, which are maintainer-reviewed.
+Issue #49 ships the read-only half (trustworthy quotes) plus this design
+for the signing half, so a maintainer can implement it without
+re-deriving semantics.
+
+### Decision
+
+Ship quotes only (`/swap`, `lib/stellar/paths.ts`). Slippage and
+deadline are presented as design parameters with plain-language
+explanation. No button implies execution. Building, signing, and
+submitting path payments, offer management, and changes to
+`lib/stellar/payments.ts` / `trustlines.ts` builder internals remain
+maintainer-only.
+
+### How a maintainer would build it (not built here)
+
+1. **Quote**: obtain a fresh quote from `fetchPathQuotes` (strict-send or
+   strict-receive). A quote older than its 15s expiry must be requoted,
+   never executed against.
+2. **Bounds from quote + slippage** (exact stroop math, already in
+   `paths.ts` and fixture-tested): strict-send sets
+   `destination-min = floor(quoted destination × (10000 − bps) / 10000)`
+   (`destinationMinStroops`); strict-receive sets
+   `source-max = ceil(quoted source × (10000 + bps) / 10000)`
+   (`sourceMaxStroops`). Rounding always tightens the bound.
+3. **Trustline prerequisites**: destination asset trustline must exist
+   (checked at quote time and again at build time; same code, different
+   issuer never satisfies it). Intermediate hop assets need no trustline
+   for the _user_ (the path payment operation handles hops), but
+   untrusted/illiquid hops must be warned about, per the quote states.
+4. **Construction**: `pathPaymentStrictSend` / `pathPaymentStrictReceive`
+   with the quoted path (code+issuer per hop), source/destination
+   amounts, and the bound from step 2; memo rules as in the send flow.
+   Re-validate amount vs available (reserves-aware, #52), destination,
+   and trustline at build time — the quote UI is advisory.
+5. **Deadline**: bound the transaction with time bounds derived from the
+   quote expiry (a maintainer-chosen window, e.g. quote expiry + 60s),
+   so a stale quote cannot execute late at a moved price.
+6. **Signing boundary**: unchanged — key material stays in
+   `lib/wallet/`, `session.signTransactionXdr` re-parses against the
+   network passphrase and refuses while locked.
+7. **Submission**: existing submit path, failures mapped to plain
+   language; never auto-retry a signed path payment (double-spend risk
+   class, same as payments).
+
+### Failure modes
+
+- **Price moved beyond slippage**: network rejects
+  (`op_under_dest_min` / `op_over_source_max` class) — explain that the
+  quote expired/moved and offer a requote; never silently widen bounds.
+- **No path at execution**: liquidity vanished between quote and submit;
+  requote, do not fall back to a different route silently.
+- **Missing destination trustline**: block at build time, link to
+  `/trustlines`.
+- **Insufficient available source** (reserves/liabilities changed):
+  re-check with #52 available math at build time.
+- **Illiquid/untrusted hops**: warn before signing; the effective rate
+  is only as good as the thinnest hop.
+
+### Consequences
+
+Users get trustworthy, expiring quotes and an honest explanation of
+slippage today; the signing surface does not grow until a maintainer
+implements the steps above.
+
+## Balance breakdown and minimum-balance math (#52)
+
+`lib/stellar/reserves.ts` is the single source of truth:
+
+```
+minimum balance = (2 + subentries − sponsored + sponsoring) × base reserve
+available XLM   = total − minimum balance − selling liabilities
+available asset = balance − selling liabilities
+```
+
+- Subentries are Horizon's authoritative `subentry_count` (trustlines
+  including pool-share trustlines, offers, extra signers, data entries);
+  composition is derived best-effort for display, offers as the
+  remainder. Claimable balances are not claimant subentries.
+- Buying liabilities never reduce available (they are amounts set to be
+  _received_); subtracting them would double-count.
+- Base reserve and base fee are read from the latest Horizon ledger
+  (`base_reserve_in_stroops`); on failure the breakdown uses 0.5 XLM and
+  is labelled **estimated** everywhere it renders — never silent.
+- Reconciliation holds to the stroop before clamping:
+  `availableRaw + minimum balance + selling liabilities = total`.
+  Negative available clamps to zero with an explicit shortfall.
+- Sponsorship (`num_sponsoring` / `num_sponsored`) is included in the
+  formula and shown in the breakdown when present.
+- Protocol sources: Stellar documentation, "Minimum Balance" and
+  "Liabilities" (developers.stellar.org); Horizon account/ledger
+  resources for `subentry_count`, `num_sponsoring`, `num_sponsored`,
+  `selling_liabilities`, `buying_liabilities`, and
+  `base_reserve_in_stroops`.

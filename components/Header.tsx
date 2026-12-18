@@ -15,6 +15,8 @@ const TABS = [
   { href: "/receive", label: "Receive" },
   { href: "/streams", label: "Streams" },
   { href: "/trustlines", label: "Trustlines" },
+  { href: "/market", label: "Market" },
+  { href: "/swap", label: "Swap quotes" },
   { href: "/contracts", label: "Contracts" },
   { href: "/anchors", label: "Anchors" },
 ];
