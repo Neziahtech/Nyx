@@ -57,6 +57,11 @@ If you are contributing through a Drips **Stellar Wave**, read
 [docs/wave.md](docs/wave.md) for the apply → PR → resolve loop and the review
 windows.
 
+Translating Nyx, or proposing a new locale? Start with
+[docs/i18n.md](docs/i18n.md): the wallet terminology glossary, the
+do-not-translate list, and the native-speaker review that security and
+backup strings need before a locale ships.
+
 ## Architecture decisions
 
 Significant or hard-to-reverse changes, including most `complexity: high`
