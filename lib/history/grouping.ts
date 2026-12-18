@@ -37,7 +37,7 @@ export function formatHistoryGroupLabel(
     weekday: "long",
     month: "long",
     day: "numeric",
-    year: year === now.getFullYear() ? undefined : "numeric",
+    year: year === Number(dateKey(now, timeZone).slice(0, 4)) ? undefined : "numeric",
   }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
