@@ -18,7 +18,9 @@ import {
   isValidMemo,
   isAmountWithinBalance,
   subtractAmounts,
+  toStroops,
 } from "../lib/stellar/validation";
+import { recordSubmittedTransaction } from "../lib/stellar/tx-tracker";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
 import {
@@ -369,6 +371,21 @@ export function SendForm() {
         baseFee: baseFee?.toString(),
       });
       const hash = await signAndSubmit(tx);
+      // Record the public hash and payment intent so the tracker can follow it
+      // across reloads; never stores XDR, keys, or session data.
+      try {
+        recordSubmittedTransaction({
+          hash,
+          network: stellarConfig.name,
+          account: publicKey,
+          destination: resolution ? resolution.accountId : destination.trim(),
+          assetCode: asset.assetCode,
+          assetIssuer: asset.assetIssuer,
+          amountStroops: toStroops(amount.trim()).toString(),
+        });
+      } catch {
+        // Tracking is best-effort and must never fail a submitted payment.
+      }
       setTxHash(hash);
       setStage("done");
       // Rate-limited balance refresh (never faster than 10s).
@@ -443,8 +460,7 @@ export function SendForm() {
                     resolved via {resolution.domain}
                   </span>
                 </>
-              ) : selectedContact &&
-                selectedContact.address === destination.trim() ? (
+              ) : selectedContact && selectedContact.address === destination.trim() ? (
                 <>
                   <span className="font-sans text-sm">{selectedContact.nickname}</span>
                   <br />
@@ -548,10 +564,7 @@ export function SendForm() {
               ))}
             </select>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => setShowAddressBook((open) => !open)}
-          >
+          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
             {showAddressBook ? "Close address book" : "Address book"}
           </Button>
           {selectedContact && selectedContact.address === destination.trim() && (
