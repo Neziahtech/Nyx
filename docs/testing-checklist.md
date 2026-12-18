@@ -340,9 +340,10 @@ throwaway accounts (account A in Nyx, account B as sender).
       state and the balance area shows **"Showing latest — more than 50
       updates happened while away."** with no partial replay.
 - [ ] Force an invalid cursor in localStorage
-      (`nyx.watcher.cursor.v1:testnet:<G…>` → `1`) and reload: the watcher
-      falls back visibly ("update cursor expired") and reconciles to the
-      authoritative balance.
+      (`nyx.watcher.cursor.v1:testnet:<G…>` → `not-a-cursor`) and reload: if
+      Horizon rejects the cursor with HTTP 400/410, the watcher falls back
+      visibly ("update cursor expired") and reconciles to the authoritative
+      balance.
 - [ ] Confirm a trustline change from another account/profile triggers a
       balance refresh (not only payments), and account merge is ignored by
       the UI without crashing.

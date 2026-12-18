@@ -287,11 +287,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    const address = publicKey;
     logoutWallet();
+    // Do not leave the watcher cursor (keyed per account) in a shared browser
+    // profile after logout.
+    if (address) {
+      createLocalStorageCursorStore().remove(stellarConfig.name, address);
+    }
     setWalletStatus("none");
     setPublicKey(null);
     clearAccountState();
-  }, [clearAccountState]);
+  }, [clearAccountState, publicKey]);
 
   const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
     // Throws WalletLockedError if the session auto-locked mid-form; the gate

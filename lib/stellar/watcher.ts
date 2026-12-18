@@ -109,25 +109,25 @@ export interface CursorStore {
 
 const CURSOR_KEY_PREFIX = "nyx.watcher.cursor.v1";
 
+function cursorKey(network: string, address: string): string {
+  return `${CURSOR_KEY_PREFIX}:${network}:${address}`;
+}
+
 export function memoryCursorStore(initial?: Record<string, string>): CursorStore {
   const map = new Map<string, string>(Object.entries(initial ?? {}));
-  const key = (network: string, address: string) =>
-    `${CURSOR_KEY_PREFIX}:${network}:${address}`;
   return {
-    get: (network, address) => map.get(key(network, address)) ?? null,
+    get: (network, address) => map.get(cursorKey(network, address)) ?? null,
     set: (network, address, cursor) => {
-      map.set(key(network, address), cursor);
+      map.set(cursorKey(network, address), cursor);
     },
     remove: (network, address) => {
-      map.delete(key(network, address));
+      map.delete(cursorKey(network, address));
     },
   };
 }
 
 /** localStorage-backed cursor store; no-ops safely where storage is absent. */
 export function createLocalStorageCursorStore(): CursorStore {
-  const key = (network: string, address: string) =>
-    `${CURSOR_KEY_PREFIX}:${network}:${address}`;
   const storage = (): Storage | null => {
     try {
       return typeof window !== "undefined" ? window.localStorage : null;
@@ -138,21 +138,21 @@ export function createLocalStorageCursorStore(): CursorStore {
   return {
     get: (network, address) => {
       try {
-        return storage()?.getItem(key(network, address)) ?? null;
+        return storage()?.getItem(cursorKey(network, address)) ?? null;
       } catch {
         return null;
       }
     },
     set: (network, address, cursor) => {
       try {
-        storage()?.setItem(key(network, address), cursor);
+        storage()?.setItem(cursorKey(network, address), cursor);
       } catch {
         // Storage full or blocked: the in-memory cursor still works.
       }
     },
     remove: (network, address) => {
       try {
-        storage()?.removeItem(key(network, address));
+        storage()?.removeItem(cursorKey(network, address));
       } catch {
         // Ignore storage failures.
       }
@@ -266,6 +266,7 @@ export class PaymentWatcher {
   private state: ConnectionState = "offline";
   private stateEmitted = false;
   private cursor: string | null = null;
+  private baselined = false;
   private running = false;
   private paused = false;
   private attempt = 0;
@@ -330,35 +331,11 @@ export class PaymentWatcher {
     if (this.running) return;
     this.running = true;
     this.cursor = this.cursorStore.get(this.network, this.address);
+    // A stored cursor means we already have a baseline to resume from; only
+    // a null cursor (fresh account) needs an authoritative baseline fetch.
+    this.baselined = this.cursor !== null;
     this.lastReconcileAt = 0;
-    if (this.cursor !== null) {
-      await this.runCycle();
-      return;
-    }
-    // No stored cursor: baseline at the latest authoritative snapshot so old
-    // history is not replayed as if it just arrived. If the account has no
-    // operations yet the cursor stays null and the first new one is emitted.
-    const gen = this.generation;
-    const controller = new AbortController();
-    this.abortController = controller;
-    try {
-      const snapshot = await this.transport.fetchAuthoritative({
-        address: this.address,
-        signal: controller.signal,
-      });
-      if (gen !== this.generation || !this.running || this.paused) return;
-      if (snapshot.cursor) {
-        this.cursor = snapshot.cursor;
-        this.cursorStore.set(this.network, this.address, snapshot.cursor);
-      }
-      this.lastReconcileAt = this.now();
-      this.attempt = 0;
-      this.setState("live", gen);
-      this.callbacks.onReconcile?.(snapshot);
-      this.schedule(this.pollIntervalMs, gen);
-    } catch (error) {
-      this.handleFailure(error, gen);
-    }
+    await this.runCycle();
   }
 
   /** Stop everything and ignore any in-flight response. */
@@ -366,6 +343,7 @@ export class PaymentWatcher {
     if (!this.running) return;
     this.running = false;
     this.paused = false;
+    this.baselined = false;
     this.clearTimer();
     this.generation += 1;
     this.abortController?.abort();
@@ -410,7 +388,16 @@ export class PaymentWatcher {
     try {
       await this.reconcile(gen);
     } catch (error) {
-      this.handleFailure(error, gen);
+      if (gen !== this.generation || !this.running || this.paused) return;
+      if (error instanceof CursorExpiredError) {
+        try {
+          await this.resetToLatest("cursor-reset", gen);
+        } catch {
+          this.handleFailure(gen);
+        }
+        return;
+      }
+      this.handleFailure(gen);
     }
   }
 
@@ -448,7 +435,7 @@ export class PaymentWatcher {
     this.callbacks.onNotice?.(notice);
   }
 
-  private handleFailure(error: unknown, gen: number): void {
+  private handleFailure(gen: number): void {
     if (gen !== this.generation || !this.running || this.paused) return;
     this.attempt += 1;
     const online = this.isOnline();
@@ -457,7 +444,6 @@ export class PaymentWatcher {
       baseMs: this.backoffBaseMs,
       maxMs: this.backoffMaxMs,
     });
-    void error;
     this.schedule(delay, gen);
   }
 
@@ -481,21 +467,37 @@ export class PaymentWatcher {
     }
 
     try {
-      const changed = await this.pollFromCursor(gen, controller.signal);
-      if (gen !== this.generation || !this.running || this.paused) return;
+      if (!this.baselined) {
+        // No stored cursor: baseline at the latest authoritative snapshot so
+        // old history is not replayed as if it just arrived. If the account
+        // has no operations yet the cursor stays null and the first new one
+        // is emitted by the next poll.
+        const snapshot = await this.transport.fetchAuthoritative({
+          address: this.address,
+          signal: controller.signal,
+        });
+        if (gen !== this.generation || !this.running || this.paused) return;
+        this.baselined = true;
+        if (snapshot.cursor) {
+          this.cursor = snapshot.cursor;
+          this.cursorStore.set(this.network, this.address, snapshot.cursor);
+        }
+        this.lastReconcileAt = this.now();
+        this.callbacks.onReconcile?.(snapshot);
+      } else {
+        await this.pollFromCursor(gen, controller.signal);
+        if (gen !== this.generation || !this.running || this.paused) return;
+        if (
+          this.lastReconcileAt === 0 ||
+          this.now() - this.lastReconcileAt >= this.reconcileIntervalMs
+        ) {
+          await this.reconcile(gen, controller.signal);
+        }
+        if (gen !== this.generation || !this.running || this.paused) return;
+      }
       // Successful read: live, backoff resets.
       this.attempt = 0;
       this.setState("live", gen);
-      if (
-        this.lastReconcileAt === 0 ||
-        this.now() - this.lastReconcileAt >= this.reconcileIntervalMs
-      ) {
-        await this.reconcile(gen);
-      }
-      if (gen !== this.generation || !this.running || this.paused) return;
-      if (changed) {
-        // Events were emitted; keep a normal next poll interval.
-      }
       this.schedule(this.pollIntervalMs, gen);
     } catch (error) {
       if (gen !== this.generation || !this.running || this.paused) return;
@@ -506,54 +508,61 @@ export class PaymentWatcher {
           this.attempt = 0;
           this.setState("live", gen);
           this.schedule(this.pollIntervalMs, gen);
-        } catch (resetError) {
-          if (gen !== this.generation || !this.running || this.paused) return;
-          if (resetError instanceof CursorExpiredError) {
-            this.handleFailure(resetError, gen);
-          } else {
-            this.handleFailure(resetError, gen);
-          }
+        } catch {
+          this.handleFailure(gen);
         }
         return;
       }
-      this.handleFailure(error, gen);
+      this.handleFailure(gen);
     }
   }
 
   /**
-   * Process unseen events from the persisted cursor. Returns true when any
-   * event was emitted.
+   * Collect unseen events from the given cursor, bounded by the catch-up
+   * caps. Does not persist the cursor or record totals until committed, so a
+   * truncated catch-up never leaks partial state.
    */
-  private async pollFromCursor(gen: number, signal: AbortSignal): Promise<boolean> {
-    let cursor = this.cursor;
+  private async collectFromCursor(
+    startCursor: string,
+    gen: number,
+    signal?: AbortSignal
+  ): Promise<{ events: WatcherEvent[]; nextCursor: string; truncated: boolean }> {
     const collected: WatcherEvent[] = [];
+    const pendingKeys = new Set<string>();
+    const pendingTokens = new Set<string>();
+    let cursor = startCursor;
     let pages = 0;
     let truncated = false;
 
     for (;;) {
       const page = await this.transport.fetchEventsAfter({
         address: this.address,
-        cursor: cursor ?? "0",
+        cursor,
         limit: EVENT_PAGE_LIMIT,
         signal,
       });
-      if (gen !== this.generation || !this.running || this.paused) return false;
-
-      const fresh: WatcherEvent[] = [];
-      for (const event of page.events) {
-        if (this.isDuplicate(event)) continue;
-        this.recordEvent(event);
-        fresh.push(event);
+      if (gen !== this.generation || !this.running || this.paused) {
+        return { events: [], nextCursor: cursor, truncated: false };
       }
-      collected.push(...fresh);
+
+      for (const event of page.events) {
+        const key = eventDedupeKey(event);
+        const token = event.pagingToken || event.id;
+        if (
+          this.seenKeys.has(key) ||
+          pendingKeys.has(key) ||
+          (token !== "" && (this.seenTokens.has(token) || pendingTokens.has(token)))
+        ) {
+          continue;
+        }
+        pendingKeys.add(key);
+        if (token !== "") pendingTokens.add(token);
+        collected.push(event);
+      }
 
       const pageNext =
         page.nextCursor ?? page.events[page.events.length - 1]?.pagingToken ?? cursor;
-      if (pageNext && pageNext !== cursor) {
-        cursor = pageNext;
-        this.cursor = pageNext;
-        this.cursorStore.set(this.network, this.address, pageNext);
-      }
+      if (pageNext && pageNext !== cursor) cursor = pageNext;
 
       pages += 1;
       if (!page.hasMore) break;
@@ -563,20 +572,44 @@ export class PaymentWatcher {
       }
     }
 
+    return { events: collected, nextCursor: cursor, truncated };
+  }
+
+  /** Commit a completed catch-up: seen sets, cursor, totals, directions. */
+  private commitCatchUp(events: WatcherEvent[], nextCursor: string): void {
+    for (const event of events) {
+      this.seenKeys.add(eventDedupeKey(event));
+      const token = event.pagingToken || event.id;
+      if (token !== "") this.seenTokens.add(token);
+      this.recordEvent(event);
+    }
+    if (nextCursor && nextCursor !== this.cursor) {
+      this.cursor = nextCursor;
+      this.cursorStore.set(this.network, this.address, nextCursor);
+    }
+    this.applyDirections(events);
+  }
+
+  private async pollFromCursor(gen: number, signal: AbortSignal): Promise<void> {
+    const { events, nextCursor, truncated } = await this.collectFromCursor(
+      this.cursor ?? "0",
+      gen,
+      signal
+    );
+    if (gen !== this.generation || !this.running || this.paused) return;
+
     if (truncated) {
       // Too far behind: do not replay a partial, confusing stream. Jump to the
       // authoritative latest state and say so explicitly.
       await this.resetToLatest("showing-latest", gen, signal);
-      return false;
+      return;
     }
 
-    if (collected.length > 0) {
-      this.applyDirections(collected);
+    this.commitCatchUp(events, nextCursor);
+    if (events.length > 0) {
       this.emitNotice(null, gen);
-      this.emitEvents(collected, gen);
-      return true;
+      this.emitEvents(events, gen);
     }
-    return false;
   }
 
   /**
@@ -592,24 +625,21 @@ export class PaymentWatcher {
     if (gen !== this.generation || !this.running || this.paused) return;
 
     if (cursorIsAhead(snapshot.cursor, this.cursor)) {
-      const missed: WatcherEvent[] = [];
       try {
-        const page = await this.transport.fetchEventsAfter({
-          address: this.address,
-          cursor: this.cursor ?? "0",
-          limit: EVENT_PAGE_LIMIT,
-          signal,
-        });
+        const { events, nextCursor, truncated } = await this.collectFromCursor(
+          this.cursor ?? "0",
+          gen,
+          signal
+        );
         if (gen !== this.generation || !this.running || this.paused) return;
-        for (const event of page.events) {
-          if (this.isDuplicate(event)) continue;
-          this.recordEvent(event);
-          missed.push(event);
+        if (truncated) {
+          await this.resetToLatest("showing-latest", gen, signal);
+          return;
         }
-        if (missed.length > 0) {
-          this.applyDirections(missed);
+        this.commitCatchUp(events, nextCursor);
+        if (events.length > 0) {
           this.emitNotice(null, gen);
-          this.emitEvents(missed, gen);
+          this.emitEvents(events, gen);
         }
       } catch (error) {
         if (!(error instanceof CursorExpiredError)) throw error;
@@ -637,6 +667,7 @@ export class PaymentWatcher {
       signal,
     });
     if (gen !== this.generation || !this.running || this.paused) return;
+    this.baselined = true;
     if (snapshot.cursor) {
       this.cursor = snapshot.cursor;
       this.cursorStore.set(this.network, this.address, snapshot.cursor);
@@ -653,17 +684,6 @@ export class PaymentWatcher {
           : CURSOR_RESET_MESSAGE,
     });
     this.callbacks.onReconcile?.(snapshot);
-  }
-
-  private isDuplicate(event: WatcherEvent): boolean {
-    const key = eventDedupeKey(event);
-    const token = event.pagingToken || event.id;
-    if (this.seenKeys.has(key) || (token !== "" && this.seenTokens.has(token))) {
-      return true;
-    }
-    this.seenKeys.add(key);
-    if (token !== "") this.seenTokens.add(token);
-    return false;
   }
 
   private recordEvent(event: WatcherEvent): void {
@@ -812,14 +832,39 @@ export function normalizeHorizonOperation(raw: unknown): WatcherEvent | null {
     kind = "account-merge";
   }
 
-  const assetType = firstString(record.asset_type);
+  // Per-operation-type amount + asset fields. Horizon stores the transferred
+  // value under different keys depending on the operation type, so map them
+  // explicitly instead of reading only `amount` (which is undefined for
+  // create_account / account_merge / path payments' received side).
+  let amount: string | undefined;
   let assetCode: string | undefined;
   let assetIssuer: string | undefined;
-  if (assetType === "native") {
+
+  if (type === "create_account") {
+    amount = firstString(record.starting_balance);
     assetCode = "native";
+  } else if (
+    type === "path_payment_strict_receive" ||
+    type === "path_payment_strict_send"
+  ) {
+    // The received side is the destination amount/asset.
+    amount = firstString(record.dest_amount, record.amount, record.source_amount);
+    const destType = firstString(record.dest_asset_type);
+    if (destType === "native") {
+      assetCode = "native";
+    } else {
+      assetCode = firstString(record.dest_asset_code, record.asset_code);
+      assetIssuer = firstString(record.dest_asset_issuer, record.asset_issuer);
+    }
   } else {
-    assetCode = firstString(record.asset_code);
-    assetIssuer = firstString(record.asset_issuer);
+    const assetType = firstString(record.asset_type);
+    if (assetType === "native") {
+      assetCode = "native";
+    } else {
+      assetCode = firstString(record.asset_code);
+      assetIssuer = firstString(record.asset_issuer);
+    }
+    amount = firstString(record.amount);
   }
 
   const from =
@@ -842,7 +887,7 @@ export function normalizeHorizonOperation(raw: unknown): WatcherEvent | null {
     to,
     assetCode,
     assetIssuer,
-    amount: firstString(record.amount),
+    amount,
     createdAt: firstString(record.created_at) ?? "",
     memo: memoRaw && memoRaw !== "none" ? memoRaw : undefined,
     successful: record.transaction_successful !== false,
@@ -859,12 +904,11 @@ function parseBalances(body: unknown): WatcherBalance[] {
     const b = raw as Record<string, unknown>;
     const assetType = firstString(b.asset_type);
     if (assetType === "liquidity_pool") continue;
+    const total = firstString(b.balance);
+    if (total === undefined) continue;
     if (assetType === "native") {
-      const total = firstString(b.balance);
-      if (total !== undefined) out.push({ assetCode: "native", total });
+      out.push({ assetCode: "native", total });
     } else {
-      const total = firstString(b.balance);
-      if (total === undefined) continue;
       out.push({
         assetCode: firstString(b.asset_code) ?? "?",
         assetIssuer: firstString(b.asset_issuer),
@@ -883,7 +927,7 @@ export function createHorizonTransport(
   const base = options.horizonUrl.replace(/\/+$/, "");
   const fetchFn = options.fetchFn ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const closed = { value: false };
+  let closed = false;
 
   async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     const controller = new AbortController();
@@ -919,7 +963,7 @@ export function createHorizonTransport(
 
   return {
     async fetchAuthoritative({ address, signal }): Promise<AuthoritativeSnapshot> {
-      if (closed.value) throw new Error("Watcher transport closed.");
+      if (closed) throw new Error("Watcher transport closed.");
       let accountBody: unknown;
       try {
         accountBody = await getJson(`/accounts/${encodeURIComponent(address)}`, signal);
@@ -951,11 +995,21 @@ export function createHorizonTransport(
     },
 
     async fetchEventsAfter({ address, cursor, limit = EVENT_PAGE_LIMIT, signal }) {
-      if (closed.value) throw new Error("Watcher transport closed.");
-      const body = await getJson(
-        `/accounts/${encodeURIComponent(address)}/operations?order=asc&limit=${limit}&cursor=${encodeURIComponent(cursor)}`,
-        signal
-      );
+      if (closed) throw new Error("Watcher transport closed.");
+      let body: unknown;
+      try {
+        body = await getJson(
+          `/accounts/${encodeURIComponent(address)}/operations?order=asc&limit=${limit}&cursor=${encodeURIComponent(cursor)}`,
+          signal
+        );
+      } catch (error) {
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        if (status === 404) {
+          // Unfunded account has no operations yet; treat as an empty page.
+          return { events: [], nextCursor: cursor, hasMore: false };
+        }
+        throw error;
+      }
       const records = operationRecords(body);
       const events: WatcherEvent[] = [];
       for (const record of records) {
@@ -973,7 +1027,7 @@ export function createHorizonTransport(
     },
 
     close() {
-      closed.value = true;
+      closed = true;
     },
   };
 }

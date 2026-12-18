@@ -260,6 +260,43 @@ describe("PaymentWatcher lifecycle", () => {
     expect(watcher.isRunning()).toBe(false);
   });
 
+  it("re-baselines after a pause during the initial baseline", async () => {
+    let resolveAuth: (value: AuthoritativeSnapshot) => void = () => {};
+    const pending = new Promise<AuthoritativeSnapshot>((resolve) => {
+      resolveAuth = resolve;
+    });
+    const transport: WatcherTransport = {
+      fetchAuthoritative: vi.fn(() => pending),
+      fetchEventsAfter: vi.fn(async () => ({
+        events: [],
+        nextCursor: "0",
+        hasMore: false,
+      })),
+    };
+    const store = memoryCursorStore(); // no stored cursor -> needs baseline
+    const { watcher, events } = watcherWith(transport, { cursorStore: store });
+
+    const started = watcher.start();
+    // Pause while the baseline fetch is still in flight.
+    watcher.pause();
+    resolveAuth({ cursor: "100", balances: [{ assetCode: "native", total: "50" }] });
+    await started;
+
+    expect(watcher.isRunning()).toBe(true);
+    expect(events).toEqual([]);
+    expect(watcher.getCursor()).toBeNull();
+
+    // Resume must re-baseline instead of polling from a null/"0" cursor.
+    watcher.resume();
+    // Let the resumed runCycle microtask settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(watcher.getCursor()).toBe("100");
+    expect(events).toEqual([]);
+    watcher.stop();
+  });
+
   it("pauses while hidden and catches up on resume", async () => {
     vi.useFakeTimers();
     const store = memoryCursorStore({
@@ -382,6 +419,54 @@ describe("PaymentWatcher reconciliation and recovery", () => {
     expect(events[0][0].id).toBe("150");
     expect(snapshots[snapshots.length - 1].balances[0].total).toBe("20");
     expect(watcher.getCursor()).toBe("150");
+    watcher.stop();
+  });
+
+  it("pages through more than 20 missed events during reconcile", async () => {
+    const store = memoryCursorStore({
+      [`nyx.watcher.cursor.v1:testnet:${ADDRESS}`]: "100",
+    });
+    const missed = Array.from({ length: 31 }, (_, i) =>
+      paymentEvent({
+        pagingToken: String(101 + i),
+        txHash: `HASH${i}`,
+        opIndex: 0,
+      })
+    );
+    let authoritativeCalls = 0;
+    const transport: WatcherTransport = {
+      fetchAuthoritative: async () => {
+        authoritativeCalls += 1;
+        return {
+          cursor: authoritativeCalls === 1 ? "100" : "131",
+          balances: [{ assetCode: "native", total: "20" }],
+        };
+      },
+      fetchEventsAfter: async ({ cursor }) => {
+        if (authoritativeCalls <= 1) {
+          return { events: [], nextCursor: cursor, hasMore: false };
+        }
+        if (cursor === "100") {
+          return { events: missed.slice(0, 20), nextCursor: "120", hasMore: true };
+        }
+        if (cursor === "120") {
+          return { events: missed.slice(20), nextCursor: "131", hasMore: false };
+        }
+        return { events: [], nextCursor: cursor, hasMore: false };
+      },
+    };
+    const { watcher, events } = watcherWith(transport, {
+      cursorStore: store,
+      reconcileIntervalMs: 60_000,
+    });
+
+    await watcher.start();
+    expect(events).toHaveLength(0);
+
+    await watcher.reconcileNow();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toHaveLength(31);
+    expect(watcher.getCursor()).toBe("131");
     watcher.stop();
   });
 
@@ -573,6 +658,61 @@ describe("Horizon transport helpers", () => {
     });
     expect(merge?.kind).toBe("account-merge");
     expect(merge?.to).toBe(ADDRESS);
+  });
+
+  it("maps per-type amount and asset fields", () => {
+    const created = normalizeHorizonOperation({
+      id: "201",
+      paging_token: "201",
+      transaction_hash: "TXC",
+      type: "create_account",
+      funder: OTHER,
+      account: ADDRESS,
+      starting_balance: "10.0000000",
+      created_at: "2026-12-17T00:00:00Z",
+      transaction_successful: true,
+    });
+    expect(created).toMatchObject({
+      kind: "payment",
+      from: OTHER,
+      to: ADDRESS,
+      assetCode: "native",
+      amount: "10.0000000",
+    });
+
+    const pathReceive = normalizeHorizonOperation({
+      id: "202",
+      paging_token: "202",
+      transaction_hash: "TXP",
+      type: "path_payment_strict_receive",
+      from: OTHER,
+      to: ADDRESS,
+      source_amount: "1.0000000",
+      source_asset_type: "credit_alphanum4",
+      source_asset_code: "USDC",
+      source_asset_issuer: OTHER,
+      dest_amount: "2.5000000",
+      dest_asset_type: "native",
+      created_at: "2026-12-17T00:00:00Z",
+      transaction_successful: true,
+    });
+    expect(pathReceive).toMatchObject({
+      kind: "payment",
+      assetCode: "native",
+      amount: "2.5000000",
+    });
+
+    const merge = normalizeHorizonOperation({
+      id: "203",
+      paging_token: "203",
+      transaction_hash: "TXM",
+      type: "account_merge",
+      account: OTHER,
+      into: ADDRESS,
+      transaction_successful: true,
+    });
+    expect(merge?.kind).toBe("account-merge");
+    expect(merge?.amount).toBeUndefined();
   });
 
   it("maps invalid/expired cursor statuses to CursorExpiredError", async () => {
