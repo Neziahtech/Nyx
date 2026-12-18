@@ -57,6 +57,15 @@ If you are contributing through a Drips **Stellar Wave**, read
 [docs/wave.md](docs/wave.md) for the apply → PR → resolve loop and the review
 windows.
 
+## Architecture decisions
+
+Significant or hard-to-reverse changes, including most `complexity: high`
+issues, come with an architecture decision record (ADR). Every past decision
+is listed in [docs/adr/README.md](docs/adr/README.md), along with who can
+propose one and how it gets accepted. Start a new one from
+[docs/adr/template.md](docs/adr/template.md). An ADR never authorises changes
+to key, session, or signing code without maintainer review.
+
 ## Security-sensitive files
 
 `lib/wallet/keystore.ts`, `lib/wallet/session.ts`, and the transaction builders

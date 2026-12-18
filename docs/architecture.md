@@ -5,6 +5,10 @@ Stellar logic. Everything that understands Stellar lives in `lib/stellar/`
 and is unit-testable without a browser; everything that understands pixels
 lives in `app/` and `components/` and holds no business logic.
 
+Significant decisions are recorded as ADRs. The full list, with status, is
+in [docs/adr/README.md](adr/README.md); new ones start from the
+[template](adr/template.md).
+
 ## Layers
 
 ```
@@ -109,6 +113,9 @@ cover lock/clear semantics and the inactivity timer with fake timers.
 Manual testnet steps live in `docs/testing-checklist.md`.
 
 ## ADR — StreamPay companion is read-only; claiming is maintainer work
+
+_Listed in the [ADR index](adr/README.md). This record predates the ADR
+process and stays inline here._
 
 - **Status:** accepted (Wave 12, issue #40)
 - **Date:** 2026-12-16
