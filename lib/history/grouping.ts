@@ -92,8 +92,13 @@ export function formatAbsoluteHistoryTime(
   if (Number.isNaN(date.getTime())) return "Time unavailable";
   return new Intl.DateTimeFormat(undefined, {
     timeZone,
-    dateStyle: "medium",
-    timeStyle: "medium",
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
     timeZoneName: "short",
   }).format(date);
 }
