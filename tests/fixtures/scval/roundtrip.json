@@ -1,0 +1,194 @@
+{
+  "sdkVersion": "17.4.0",
+  "cases": [
+    {
+      "name": "bool true",
+      "xdrHex": "0000000000000001",
+      "type": "scvBool",
+      "value": true,
+      "display": "true"
+    },
+    {
+      "name": "bool false",
+      "xdrHex": "0000000000000000",
+      "type": "scvBool",
+      "value": false,
+      "display": "false"
+    },
+    {
+      "name": "void",
+      "xdrHex": "00000001",
+      "type": "scvVoid",
+      "value": null,
+      "display": "void"
+    },
+    {
+      "name": "u32 zero",
+      "xdrHex": "0000000300000000",
+      "type": "scvU32",
+      "value": 0,
+      "display": "0"
+    },
+    {
+      "name": "u32 max",
+      "xdrHex": "00000003ffffffff",
+      "type": "scvU32",
+      "value": 4294967295,
+      "display": "4294967295"
+    },
+    {
+      "name": "i32 min",
+      "xdrHex": "0000000480000000",
+      "type": "scvI32",
+      "value": -2147483648,
+      "display": "-2147483648"
+    },
+    {
+      "name": "i32 max",
+      "xdrHex": "000000047fffffff",
+      "type": "scvI32",
+      "value": 2147483647,
+      "display": "2147483647"
+    },
+    {
+      "name": "u64 beyond float53",
+      "xdrHex": "000000050020000000000001",
+      "type": "scvU64",
+      "value": "9007199254740993",
+      "display": "9007199254740993"
+    },
+    {
+      "name": "u64 max",
+      "xdrHex": "00000005ffffffffffffffff",
+      "type": "scvU64",
+      "value": "18446744073709551615",
+      "display": "18446744073709551615"
+    },
+    {
+      "name": "i64 min",
+      "xdrHex": "000000068000000000000000",
+      "type": "scvI64",
+      "value": "-9223372036854775808",
+      "display": "-9223372036854775808"
+    },
+    {
+      "name": "i64 max",
+      "xdrHex": "000000067fffffffffffffff",
+      "type": "scvI64",
+      "value": "9223372036854775807",
+      "display": "9223372036854775807"
+    },
+    {
+      "name": "i64 beyond float53 negative",
+      "xdrHex": "00000006ffdfffffffffffff",
+      "type": "scvI64",
+      "value": "-9007199254740993",
+      "display": "-9007199254740993"
+    },
+    {
+      "name": "u128 zero",
+      "xdrHex": "0000000900000000000000000000000000000000",
+      "type": "scvU128",
+      "value": "0",
+      "display": "0"
+    },
+    {
+      "name": "u128 beyond float53",
+      "xdrHex": "0000000900000000000000000020000000000001",
+      "type": "scvU128",
+      "value": "9007199254740993",
+      "display": "9007199254740993"
+    },
+    {
+      "name": "u128 max",
+      "xdrHex": "00000009ffffffffffffffffffffffffffffffff",
+      "type": "scvU128",
+      "value": "340282366920938463463374607431768211455",
+      "display": "340282366920938463463374607431768211455"
+    },
+    {
+      "name": "i128 min",
+      "xdrHex": "0000000a80000000000000000000000000000000",
+      "type": "scvI128",
+      "value": "-170141183460469231731687303715884105728",
+      "display": "-170141183460469231731687303715884105728"
+    },
+    {
+      "name": "i128 max",
+      "xdrHex": "0000000a7fffffffffffffffffffffffffffffff",
+      "type": "scvI128",
+      "value": "170141183460469231731687303715884105727",
+      "display": "170141183460469231731687303715884105727"
+    },
+    {
+      "name": "i128 negative beyond float53",
+      "xdrHex": "0000000affffffffffffffffffdfffffffffffff",
+      "type": "scvI128",
+      "value": "-9007199254740993",
+      "display": "-9007199254740993"
+    },
+    {
+      "name": "string",
+      "xdrHex": "0000000e0000000268690000",
+      "type": "scvString",
+      "value": "hi",
+      "display": "hi"
+    },
+    {
+      "name": "string unicode",
+      "xdrHex": "0000000e0000000668c3a96c6c6f0000",
+      "type": "scvString",
+      "value": "héllo",
+      "display": "héllo"
+    },
+    {
+      "name": "symbol",
+      "xdrHex": "0000000f0000000762616c616e636500",
+      "type": "scvSymbol",
+      "value": "balance",
+      "display": "balance"
+    },
+    {
+      "name": "bytes",
+      "xdrHex": "0000000d00000004deadbeef",
+      "type": "scvBytes",
+      "value": "deadbeef",
+      "display": "0xdeadbeef"
+    },
+    {
+      "name": "address account",
+      "xdrHex": "0000001200000000000000000101010101010101010101010101010101010101010101010101010101010101",
+      "type": "scvAddress",
+      "value": "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+      "display": "GAAQCA…AQDZ7H"
+    },
+    {
+      "name": "address contract",
+      "xdrHex": "00000012000000010707070707070707070707070707070707070707070707070707070707070707",
+      "type": "scvAddress",
+      "value": "CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR",
+      "display": "CADQOB…DQP5KR"
+    },
+    {
+      "name": "vec nested",
+      "xdrHex": "00000010000000010000000300000003000000010000000f00000001780000000000001000000001000000010000000000000001",
+      "type": "scvVec",
+      "value": null,
+      "display": "[1, x, [true]]"
+    },
+    {
+      "name": "map nested",
+      "xdrHex": "0000001100000001000000020000000f000000016100000000000003000000010000000f000000016200000000000010000000010000000200000000000000000000000e000000026f6b0000",
+      "type": "scvMap",
+      "value": null,
+      "display": "{a: 1, b: [false, ok]}"
+    },
+    {
+      "name": "map with address key",
+      "xdrHex": "00000011000000010000000100000012000000000000000001010101010101010101010101010101010101010101010101010101010101010000000a00000000000000000000000000000005",
+      "type": "scvMap",
+      "value": null,
+      "display": "{GAAQCA…AQDZ7H: 5}"
+    }
+  ]
+}
