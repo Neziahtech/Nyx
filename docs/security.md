@@ -33,6 +33,18 @@ version is [SECURITY.md](../SECURITY.md).
 - **One-time exposure by design:** the create screen displays the secret key
   exactly once for backup, held only in component state, and requires an
   explicit "I've saved my secret key" confirmation before the password step.
+- **Abandonment guard (create flow):** while the secret key is on screen and
+  not yet confirmed as saved, a `beforeunload` prompt, a same-origin link
+  click check, and a browser-Back confirmation warn that the key will not be
+  shown again. The guard holds no data (it never reads, stores, logs, or
+  puts the secret in the URL) and disarms after confirmation. Browsers may
+  ignore `beforeunload` before any interaction, and some mobile swipe-back
+  gestures bypass page scripts, so it is a safeguard, not a guarantee.
+- **Asset display preferences are non-secret:** pinned assets and the
+  hide-zero toggle are stored in localStorage under
+  `nyx.assetprefs.v1:<network>:<public key>` (public data only), never
+  synced, and fall back to defaults if missing, corrupted, or a different
+  version.
 - No secret keys, passphrases, or tokens belong in `.env` — the only
   required variable (`NEXT_PUBLIC_STELLAR_NETWORK`) is public and inlined
   at build time.
