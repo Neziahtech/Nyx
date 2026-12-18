@@ -147,16 +147,6 @@ export function transitionSendFlow(
       if (event.type === "RETRY_REVIEW") {
         return { ok: true, next: "reviewing" };
       }
-      if (event.type === "START_SUBMIT") {
-        if (!event.canSubmit) {
-          return {
-            ok: false,
-            next: "failed",
-            reason: "Review and validation must be re-checked before submitting again.",
-          };
-        }
-        return { ok: true, next: "submitting" };
-      }
       return {
         ok: false,
         next: "failed",

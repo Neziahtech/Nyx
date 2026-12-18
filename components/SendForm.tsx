@@ -603,7 +603,7 @@ export function SendForm() {
 
     const resolvedDest = resolution ? resolution.accountId : destination.trim();
     const destCheck = await checkDestinationAccount(resolvedDest);
-    if (destCheck.status === "missing") {
+    if (destCheck.status !== "exists") {
       setFieldErrors((prev) => ({ ...prev, destination: destCheck.message }));
       return;
     }

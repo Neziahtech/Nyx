@@ -108,6 +108,9 @@ describe("send flow state machine", () => {
     expect(
       transitionSendFlow("failed", { type: "START_SUBMIT", canSubmit: false })
     ).toMatchObject({ ok: false, next: "failed" });
+    expect(
+      transitionSendFlow("failed", { type: "START_SUBMIT", canSubmit: true })
+    ).toMatchObject({ ok: false, next: "failed" });
   });
 
   it("forbids illegal jumps across all phases", () => {
