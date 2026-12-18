@@ -377,6 +377,7 @@ export function SendForm() {
 
   const reset = () => {
     setDestination("");
+    setSelectedContact(null);
     federationRequest.current += 1;
     setLookup(null);
     setAmount("");
@@ -432,6 +433,13 @@ export function SendForm() {
                   <span className="font-sans text-dim">
                     resolved via {resolution.domain}
                   </span>
+                </>
+              ) : selectedContact &&
+                selectedContact.address === destination.trim() ? (
+                <>
+                  <span className="font-sans text-sm">{selectedContact.nickname}</span>
+                  <br />
+                  {destination.trim()}
                 </>
               ) : (
                 destination.trim()
@@ -496,12 +504,16 @@ export function SendForm() {
           label="Destination address"
           placeholder="G… or name*domain"
           value={destination}
+          list="nyx-contact-addresses"
           onChange={(e) => {
             setDestination(e.target.value);
             setDestinationEpoch((epoch) => epoch + 1);
+            if (selectedContact && e.target.value.trim() !== selectedContact.address) {
+              setSelectedContact(null);
+            }
           }}
           error={fieldErrors.destination}
-          hint="A G… account address, or a federated name*domain address."
+          hint="A G… account address, a federated name*domain address, or a saved contact."
         />
         {scannerSupported === true && (
           <div className="flex flex-wrap items-center gap-2">

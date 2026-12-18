@@ -8,6 +8,12 @@ import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
+import { useWallet } from "../../components/WalletProvider";
+import {
+  accountSummaryFilename,
+  buildAccountSummary,
+  serializeAccountSummary,
+} from "../../lib/account-summary";
 
 /**
  * Build/network transparency page.
@@ -25,6 +31,9 @@ type CheckState = "idle" | "checking" | "ok" | "error";
 export default function StatusPage() {
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const { publicKey, walletStatus, balances, reserve, notFunded, status, fetchedAt } =
+    useWallet();
 
   const checkHorizon = async () => {
     setState("checking");
@@ -49,6 +58,39 @@ export default function StatusPage() {
       console.error(friendlyErrorMessage(e));
       setState("error");
       setDetail(friendlyErrorMessage(e, "Could not reach Horizon."));
+    }
+  };
+
+  const canExport =
+    walletStatus === "unlocked" && publicKey !== null && status === "ready";
+
+  const downloadSummary = () => {
+    setExportError(null);
+    if (!canExport || !publicKey) {
+      setExportError("Unlock the wallet and wait for balances to load before exporting.");
+      return;
+    }
+    try {
+      const summary = buildAccountSummary({
+        network: stellarConfig.name,
+        publicKey,
+        funded: !notFunded,
+        balances,
+        reserve,
+        balancesAsOf: fetchedAt,
+        buildCommit: BUILD_COMMIT,
+      });
+      const blob = new Blob([serializeAccountSummary(summary)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = accountSummaryFilename(stellarConfig.name, publicKey);
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (e) {
+      setExportError(friendlyErrorMessage(e, "Could not build the account summary."));
     }
   };
 
@@ -114,6 +156,30 @@ export default function StatusPage() {
             }`}
           >
             {detail}
+          </p>
+        )}
+      </Card>
+
+      <Card>
+        <CardTitle>Public account summary</CardTitle>
+        <p className="text-sm text-dim">
+          Download a JSON snapshot of your public address, balances, and trustlines. It
+          contains no secret and is safe to share for support, but whoever receives it can
+          see your balances.
+        </p>
+        <div className="mt-3">
+          <Button variant="secondary" onClick={downloadSummary} disabled={!canExport}>
+            Download account summary
+          </Button>
+        </div>
+        {!canExport && (
+          <p className="mt-3 text-sm text-dim">
+            Unlock the wallet and wait for balances to load before exporting.
+          </p>
+        )}
+        {exportError && (
+          <p aria-live="polite" className="mt-3 text-sm text-danger">
+            {exportError}
           </p>
         )}
       </Card>
