@@ -115,7 +115,11 @@ export async function fetchSep41Metadata(
       const message = plainError(error);
       return {
         functionName,
-        status: isMissingFunction(message) ? "missing" : "error",
+        status: isMissingFunction(message)
+          ? "missing"
+          : /unavailable|timed out|timeout/i.test(message)
+            ? "unknown"
+            : "error",
         error: message,
       };
     }
@@ -128,7 +132,8 @@ export async function fetchSep41Metadata(
   const symbol = calls.symbol.status === "present" ? calls.symbol.value : undefined;
   const decimalsText = calls.decimals.status === "present" ? calls.decimals.value : undefined;
   const supplyText = calls.total_supply.status === "present" ? calls.total_supply.value : undefined;
-  const decimals = decimalsText && /^\d+$/.test(decimalsText) ? Number(decimalsText) : undefined;
+  const parsedDecimals = decimalsText && /^\d+$/.test(decimalsText) ? Number(decimalsText) : undefined;
+  const decimals = parsedDecimals !== undefined && Number.isSafeInteger(parsedDecimals) && parsedDecimals <= 4_294_967_295 ? parsedDecimals : undefined;
 
   if (decimalsText !== undefined && decimals === undefined) {
     calls.decimals = { ...calls.decimals, status: "error", error: "The decimals response was not a valid unsigned integer." };
