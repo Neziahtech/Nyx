@@ -9,6 +9,7 @@ import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import { friendlyErrorMessage } from "../lib/errors";
+import { explainHistoryFailure } from "../lib/stellar/history-errors";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -21,6 +22,7 @@ export function HistoryList() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expandedFailures, setExpandedFailures] = useState<string[]>([]);
   const requestId = useRef(0);
 
   const load = useCallback(
@@ -86,7 +88,7 @@ export function HistoryList() {
                   {new Date(entry.createdAt).toLocaleString()}
                 </span>
                 {!entry.successful ? (
-                  <Badge tone="danger">failed</Badge>
+                  <button type="button" aria-expanded={expandedFailures.includes(entry.id)} aria-controls={`failure-${entry.id}`} onClick={() => setExpandedFailures((current) => current.includes(entry.id) ? current.filter((id) => id !== entry.id) : [...current, entry.id])} className="text-xs font-medium text-danger underline underline-offset-2">failed · details</button>
                 ) : (
                   <a
                     href={explorerTxUrl(entry.hash)}
@@ -98,6 +100,17 @@ export function HistoryList() {
                   </a>
                 )}
               </div>
+              {!entry.successful && expandedFailures.includes(entry.id) && (() => {
+                const explanation = explainHistoryFailure(entry.resultCode);
+                return <div id={`failure-${entry.id}`} className="mt-2 w-full rounded-xl bg-blush-50 p-3 text-xs text-ink" role="region" aria-label="Failure explanation">
+                  <p className="font-medium">Funds did not move.</p>
+                  <p className="mt-1">{explanation.cause}</p>
+                  <p className="mt-1"><span className="font-medium">Next step:</span> {explanation.nextStep}</p>
+                  {entry.resultCode && <p className="mt-1 text-dim">Result code: <code>{entry.resultCode}</code></p>}
+                  {entry.feeCharged && <p className="mt-1 text-dim">Network fee charged: {(Number(entry.feeCharged) / 10_000_000).toFixed(7)} XLM. Failed transactions can still incur a network fee.</p>}
+                  <a href={explorerTxUrl(entry.hash)} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-blush-600 underline">View transaction in explorer</a>
+                </div>;
+              })()}
             </li>
           ))}
         </ul>
