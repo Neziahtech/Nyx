@@ -112,10 +112,11 @@ export async function fetchSep41Metadata(
       const value = decodeExpected(functionName, preview);
       return { functionName, status: "present", value };
     } catch (error) {
+      const rawMessage = error instanceof Error ? error.message : "";
       const message = plainError(error);
       return {
         functionName,
-        status: isMissingFunction(message)
+        status: isMissingFunction(rawMessage)
           ? "missing"
           : /unavailable|timed out|timeout/i.test(message)
             ? "unknown"
