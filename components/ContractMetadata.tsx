@@ -27,7 +27,7 @@ function MetadataValue({ label, value }: { label: string; value?: string | numbe
   return (
     <div className="min-w-0">
       <dt className="text-xs text-dim">{label}</dt>
-      <dd className="break-words text-sm font-medium text-ink">{value}</dd>
+      <dd title={String(value)} className="max-w-xs truncate text-sm font-medium text-ink">{value}</dd>
     </div>
   );
 }
