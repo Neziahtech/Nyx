@@ -6,7 +6,10 @@ import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { Badge } from "./ui/Badge";
+import { HideZeroToggle, PinToggle } from "./AssetPreferenceControls";
 import { useWallet } from "./WalletProvider";
+import { applyHideZero, assetKeyOf, orderBalances } from "../lib/assets/preferences";
+import { useAssetPreferences } from "../lib/assets/use-asset-preferences";
 import {
   buildAddTrustlineTransaction,
   buildRemoveTrustlineTransaction,
@@ -32,6 +35,7 @@ export function TrustlineManager() {
     fetchedAt,
   } = useWallet();
 
+  const { prefs, togglePin, setHideZero } = useAssetPreferences(publicKey);
   const [code, setCode] = useState("");
   const [issuer, setIssuer] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -43,6 +47,10 @@ export function TrustlineManager() {
   if (!publicKey) return null; // pre-unlock render; the gate routes locked sessions away
 
   const issued = balances.filter((b) => b.assetCode !== "native");
+  const { visible: visibleIssued, hiddenCount } = applyHideZero(
+    orderBalances(issued, prefs.pinned),
+    prefs
+  );
 
   const addTrustline = async () => {
     setError(null);
@@ -111,54 +119,73 @@ export function TrustlineManager() {
         {issued.length === 0 ? (
           <p className="text-sm text-dim">This account trusts no custom assets yet.</p>
         ) : (
-          <ul className="divide-y divide-blush-200">
-            {issued.map((b) => {
-              const zero = b.total === "0" || Number(b.total) === 0;
-              return (
-                <li
-                  key={b.assetIssuer}
-                  className="flex flex-wrap items-center justify-between gap-2 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink">{b.assetCode}</p>
-                    <p className="truncate font-mono text-xs text-dim">{b.assetIssuer}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm text-ink">{b.total}</span>
-                    {zero ? (
-                      confirmRemove === b.assetIssuer ? (
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-danger">Remove for good?</span>
+          <>
+            <HideZeroToggle
+              hideZero={prefs.hideZero}
+              hiddenCount={hiddenCount}
+              onChange={setHideZero}
+            />
+            <ul className="divide-y divide-blush-200">
+              {visibleIssued.map((b) => {
+                const zero = b.total === "0" || Number(b.total) === 0;
+                return (
+                  <li
+                    key={b.assetIssuer}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-2 text-sm font-medium text-ink">
+                        {b.assetCode}
+                        <PinToggle
+                          label={b.assetCode}
+                          pinned={prefs.pinned.includes(assetKeyOf(b))}
+                          onToggle={() => togglePin(assetKeyOf(b))}
+                        />
+                      </p>
+                      <p className="truncate font-mono text-xs text-dim">
+                        {b.assetIssuer}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm text-ink">{b.total}</span>
+                      {zero ? (
+                        confirmRemove === b.assetIssuer ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-danger">Remove for good?</span>
+                            <Button
+                              variant="danger"
+                              onClick={() =>
+                                void removeTrustline(b.assetCode, b.assetIssuer!)
+                              }
+                              disabled={pending !== null}
+                            >
+                              {pending === b.assetIssuer ? "Removing…" : "Confirm"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              onClick={() => setConfirmRemove(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
                           <Button
-                            variant="danger"
-                            onClick={() =>
-                              void removeTrustline(b.assetCode, b.assetIssuer!)
-                            }
+                            variant="secondary"
+                            onClick={() => setConfirmRemove(b.assetIssuer!)}
                             disabled={pending !== null}
                           >
-                            {pending === b.assetIssuer ? "Removing…" : "Confirm"}
+                            Remove
                           </Button>
-                          <Button variant="ghost" onClick={() => setConfirmRemove(null)}>
-                            Cancel
-                          </Button>
-                        </div>
+                        )
                       ) : (
-                        <Button
-                          variant="secondary"
-                          onClick={() => setConfirmRemove(b.assetIssuer!)}
-                          disabled={pending !== null}
-                        >
-                          Remove
-                        </Button>
-                      )
-                    ) : (
-                      <Badge tone="neutral">balance &gt; 0</Badge>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                        <Badge tone="neutral">balance &gt; 0</Badge>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
         <p className="mt-3 text-xs text-dim">
           Each trustline reserves 0.5 XLM until it is removed. Removal is only possible at
