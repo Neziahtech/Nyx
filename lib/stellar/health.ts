@@ -1,6 +1,6 @@
 import { stellarConfig } from "./config";
 
-export type RpcHealthStatus = "healthy" | "lagging" | "unreachable" | "wrong-network";
+export type RpcHealthStatus = "healthy" | "lagging" | "unreachable" | "wrong-network" | "unknown";
 export interface RpcHealthResult {
   status: RpcHealthStatus;
   checkedAt: number | null;
@@ -35,8 +35,18 @@ export async function pollSorobanHealth(transport: RpcTransport = defaultTranspo
     const close = typeof ledgerInfo.closeTime === "string" ? Date.parse(ledgerInfo.closeTime) / 1000 : NaN;
     const closeTime = Number.isFinite(close) ? close : undefined;
     const age = closeTime === undefined ? null : Math.max(0, now / 1000 - closeTime);
-    const status: RpcHealthStatus = age !== null && age > 60 ? "lagging" : "healthy";
-    return { status, checkedAt: now, ledger: ledgerInfo.sequence, ledgerCloseTime: closeTime, network: stellarConfig.name, ...(age === null ? { error: "Ledger freshness is unavailable." } : {}) };
+    // Soroban getLatestLedger commonly omits closeTime. Do not label an endpoint
+    // healthy when freshness cannot actually be established.
+    const status: RpcHealthStatus =
+      age === null ? "unknown" : age > 60 ? "lagging" : "healthy";
+    return {
+      status,
+      checkedAt: now,
+      ledger: ledgerInfo.sequence,
+      ledgerCloseTime: closeTime,
+      network: stellarConfig.name,
+      ...(age === null ? { error: "The RPC did not provide a ledger close time; freshness cannot be verified." } : {}),
+    };
   } catch (error) {
     return { status: "unreachable", checkedAt: now, error: error instanceof Error ? error.message : "RPC endpoint could not be reached." };
   }
