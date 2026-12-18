@@ -22,6 +22,7 @@ import {
   type ReserveInfo,
 } from "../lib/stellar/account";
 import { submitSignedTransaction } from "../lib/stellar/payments";
+import { fetchNetworkReserveParams } from "../lib/stellar/reserves";
 import {
   getPublicKey as sessionPublicKey,
   isUnlocked,
@@ -101,10 +102,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setStatus("loading");
       setError(null);
       try {
-        const loaded = await loadAccount(address);
+        const [loaded, reserveParams] = await Promise.all([
+          loadAccount(address),
+          fetchNetworkReserveParams(),
+        ]);
+        const reserveInfo = getReserveInfo(loaded, reserveParams);
         setAccount(loaded);
-        setBalances(getBalances(loaded));
-        setReserve(getReserveInfo(loaded));
+        setBalances(getBalances(loaded, reserveInfo.breakdown));
+        setReserve(reserveInfo);
         setNotFunded(false);
         setFetchedAt(Date.now());
         setStatus("ready");

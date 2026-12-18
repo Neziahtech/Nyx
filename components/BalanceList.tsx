@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Card, CardTitle } from "./ui/Card";
 import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
-import { compareAmounts, subtractAmounts } from "../lib/stellar/validation";
+import { compareAmounts, stroopsToAmount } from "../lib/stellar/validation";
 import { stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
 import {
@@ -25,8 +25,16 @@ const MAX_CONFIRM_POLLS = 6;
  * explained so users know why spendable is lower than total.
  */
 export function BalanceList() {
-  const { balances, reserve, notFunded, publicKey, status, refresh, walletStatus } =
-    useWallet();
+  const {
+    balances,
+    reserve,
+    notFunded,
+    publicKey,
+    status,
+    error,
+    refresh,
+    walletStatus,
+  } = useWallet();
   const [funding, setFunding] = useState<FundingState>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const aliveRef = useRef(true);
@@ -140,46 +148,133 @@ export function BalanceList() {
     );
   }
 
+  const breakdown = reserve?.breakdown;
   return (
     <Card>
       <div className="flex items-center justify-between">
         <CardTitle>Balance</CardTitle>
-        {status === "loading" && <span className="text-xs text-dim">Refreshing…</span>}
+        {status === "loading" && balances.length > 0 && (
+          <span className="text-xs text-dim">Refreshing…</span>
+        )}
       </div>
-      {balances.length === 0 && status !== "loading" ? (
+      {status === "error" && error && (
+        <p className="mb-3 text-sm text-danger" role="alert">
+          Could not load balances: {error}
+        </p>
+      )}
+      {status === "loading" && balances.length === 0 ? (
+        <p className="text-sm text-dim" role="status">
+          Loading balances…
+        </p>
+      ) : balances.length === 0 && status !== "error" ? (
         <p className="text-sm text-dim">No assets yet.</p>
       ) : (
         <ul className="divide-y divide-blush-200">
           {balances.map((b) => {
             const isXlm = b.assetCode === "native";
-            const spendable =
-              isXlm && reserve
-                ? subtractAmounts(b.total, reserve.totalReserved)
-                : b.total;
-            const spendablePositive = compareAmounts(spendable, "0") > 0;
+            const available = b.available ?? b.total;
+            const availablePositive = compareAmounts(available, "0") > 0;
+            const assetBreakdown = breakdown?.assets.find(
+              (a) =>
+                a.assetCode === b.assetCode &&
+                (a.assetIssuer ?? undefined) === b.assetIssuer
+            );
             return (
-              <li
-                key={`${b.assetCode}-${b.assetIssuer ?? "xlm"}`}
-                className="flex items-center justify-between py-3"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-ink">
-                    {isXlm ? "XLM" : b.assetCode}
-                  </span>
-                  {!isXlm && <Badge tone="neutral">{b.assetIssuer?.slice(0, 8)}…</Badge>}
-                </div>
-                <div className="text-right">
-                  <p
-                    className={`text-sm font-medium ${spendablePositive ? "text-ink" : "text-dim"}`}
-                  >
-                    {spendable} {isXlm ? "XLM" : b.assetCode}
-                  </p>
-                  {isXlm && reserve && (
-                    <p className="text-xs text-dim">
-                      of {b.total} — {reserve.totalReserved} reserved
+              <li key={`${b.assetCode}-${b.assetIssuer ?? "xlm"}`} className="py-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-ink">
+                      {isXlm ? "XLM" : b.assetCode}
+                    </span>
+                    {!isXlm && (
+                      <Badge tone="neutral">{b.assetIssuer?.slice(0, 8)}…</Badge>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <p
+                      className={`text-sm font-medium ${availablePositive ? "text-ink" : "text-dim"}`}
+                    >
+                      {available} {isXlm ? "XLM" : b.assetCode} available
                     </p>
-                  )}
+                    <p className="text-xs text-dim">of {b.total} total</p>
+                  </div>
                 </div>
+                {assetBreakdown && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-xs font-medium text-blush-500">
+                      Why isn&apos;t it all available?
+                    </summary>
+                    <dl className="mt-2 space-y-1 text-xs text-dim">
+                      <div className="flex justify-between">
+                        <dt>Total</dt>
+                        <dd>{assetBreakdown.total}</dd>
+                      </div>
+                      {isXlm && breakdown && (
+                        <>
+                          <div className="flex justify-between">
+                            <dt>
+                              Account reserve (2 × {breakdown.baseReserve} XLM
+                              {breakdown.estimated ? ", estimated" : ""})
+                            </dt>
+                            <dd>−{stroopsToAmount(breakdown.accountComponentStroops)}</dd>
+                          </div>
+                          <div className="flex justify-between">
+                            <dt>
+                              Sub-entry reserves ({breakdown.subentryCount}:{" "}
+                              {breakdown.composition.trustlines} trustlines
+                              {breakdown.composition.poolShareTrustlines > 0
+                                ? `, ${breakdown.composition.poolShareTrustlines} pool-share`
+                                : ""}
+                              {breakdown.composition.offers !== null
+                                ? `, ${breakdown.composition.offers} offers`
+                                : ""}
+                              {breakdown.composition.extraSigners > 0
+                                ? `, ${breakdown.composition.extraSigners} extra signers`
+                                : ""}
+                              {breakdown.composition.dataEntries > 0
+                                ? `, ${breakdown.composition.dataEntries} data entries`
+                                : ""}
+                              )
+                            </dt>
+                            <dd>
+                              −{stroopsToAmount(breakdown.subentryComponentStroops)}
+                            </dd>
+                          </div>
+                          {breakdown.hasSponsorship && (
+                            <div className="flex justify-between">
+                              <dt>
+                                Sponsorship ({breakdown.numSponsoring} sponsoring,{" "}
+                                {breakdown.numSponsored} sponsored)
+                              </dt>
+                              <dd>included above</dd>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      <div className="flex justify-between">
+                        <dt>Committed to open offers (selling liabilities)</dt>
+                        <dd>−{assetBreakdown.sellingLiabilities}</dd>
+                      </div>
+                      <div className="flex justify-between font-medium text-ink">
+                        <dt>Available to send</dt>
+                        <dd>{assetBreakdown.available}</dd>
+                      </div>
+                      {assetBreakdown.shortfallStroops > 0n && (
+                        <p className="text-danger" role="alert">
+                          Reserves and offer commitments exceed this balance by{" "}
+                          {assetBreakdown.shortfall}, so nothing is available to send
+                          until offers are cancelled or the account is funded.
+                        </p>
+                      )}
+                      {isXlm && breakdown?.estimated && (
+                        <p>
+                          Estimated: the live base reserve could not be read from Horizon,
+                          so {breakdown.baseReserve} XLM per entry is assumed.
+                        </p>
+                      )}
+                    </dl>
+                  </details>
+                )}
               </li>
             );
           })}
@@ -187,9 +282,10 @@ export function BalanceList() {
       )}
       {reserve && (
         <p className="mt-3 text-xs text-dim">
-          Reserve: {reserve.baseReserveXlm} XLM base + {reserve.perEntryReserveXlm} XLM
-          per trustline ({reserve.subentryCount} sub-entries). Reserved XLM can&apos;t be
-          sent but is returned when you remove trustlines.
+          Minimum balance: {reserve.totalReserved} XLM ({reserve.baseReserveXlm} account +{" "}
+          {reserve.perEntryReserveXlm} XLM per sub-entry × {reserve.subentryCount}
+          {reserve.estimated ? ", estimated" : ""}). Reserved XLM can&apos;t be sent but
+          is returned when you remove trustlines or offers.
         </p>
       )}
     </Card>
