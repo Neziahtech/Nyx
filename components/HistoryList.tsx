@@ -9,6 +9,7 @@ import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import { friendlyErrorMessage } from "../lib/errors";
+import { formatAbsoluteHistoryTime, formatRelativeHistoryTime, groupHistoryEntries } from "../lib/history/grouping";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -56,6 +57,8 @@ export function HistoryList() {
 
   if (!publicKey) return null;
 
+  const groups = groupHistoryEntries(entries);
+
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
@@ -82,9 +85,9 @@ export function HistoryList() {
                 </p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
-                <span className="text-xs text-dim">
-                  {new Date(entry.createdAt).toLocaleString()}
-                </span>
+                <time dateTime={entry.createdAt} title={formatAbsoluteHistoryTime(entry.createdAt)} aria-label={formatAbsoluteHistoryTime(entry.createdAt)} className="text-xs text-dim">
+                  {formatRelativeHistoryTime(entry.createdAt)}
+                </time>
                 {!entry.successful ? (
                   <Badge tone="danger">failed</Badge>
                 ) : (
