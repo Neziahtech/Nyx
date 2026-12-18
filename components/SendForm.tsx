@@ -17,8 +17,6 @@ import {
   isValidAmount,
   isValidMemo,
   isAmountWithinBalance,
-  percentageOfSpendable,
-  subtractAmounts,
 } from "../lib/stellar/validation";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
@@ -30,6 +28,8 @@ import {
   type FederationResolution,
 } from "../lib/stellar/federation";
 import { friendlyErrorMessage } from "../lib/errors";
+import { AddressBook } from "./AddressBook";
+import { browserContactStore, type Contact } from "../lib/contacts";
 
 /**
  * Federation lookup state for a `name*domain` destination. A resolution is
@@ -102,6 +102,25 @@ export function SendForm() {
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState(0);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [showAddressBook, setShowAddressBook] = useState(false);
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+
+  const reloadContacts = () => {
+    setContacts(browserContactStore()?.list() ?? []);
+  };
+  // Contacts live in localStorage, so first load happens after mount.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(reloadContacts, []);
+
+  // Picking a contact fills the full address. The nickname is a label
+  // only; review still shows the whole destination for checking.
+  const pickContact = (contact: Contact) => {
+    setSelectedContact(contact);
+    setDestination(contact.address);
+    setDestinationEpoch((epoch) => epoch + 1);
+    setFieldErrors((errs) => ({ ...errs, destination: "" }));
+  };
 
   const assetOptions = useMemo(
     () =>
@@ -117,25 +136,11 @@ export function SendForm() {
   );
 
   const selected = assetOptions.find((o) => o.key === assetKey);
-  const spendable =
-    selected && reserve && selected.balance.assetCode === "native"
-      ? subtractAmounts(selected.balance.total, reserve.totalReserved)
-      : (selected?.balance.total ?? "0");
-  const isNativeAsset = selected?.balance.assetCode === "native";
-  const calculatePercentage = (basisPoints: number) =>
-    isNativeAsset && !reserve ? null : percentageOfSpendable(spendable, basisPoints);
-  const amount =
-    selectedPercentage === null
-      ? manualAmount
-      : (calculatePercentage(selectedPercentage) ?? "");
-  const percentageShortcuts = [
-    { label: "25%", basisPoints: 2500 },
-    { label: "50%", basisPoints: 5000 },
-    { label: "75%", basisPoints: 7500 },
-  ].map((shortcut) => ({
-    ...shortcut,
-    calculatedAmount: calculatePercentage(shortcut.basisPoints),
-  }));
+  // Available-to-send from the exact reserves breakdown (#52): XLM is
+  // total − minimum balance − selling liabilities; issued assets are
+  // balance − selling liabilities. Read-only context; validation below
+  // and the builder both enforce it.
+  const spendable = selected?.balance.available ?? selected?.balance.total ?? "0";
 
   const federated = isFederatedAddress(destination);
   // Derived, not stored: a lookup only counts for the exact input it
@@ -384,6 +389,7 @@ export function SendForm() {
 
   const reset = () => {
     setDestination("");
+    setSelectedContact(null);
     federationRequest.current += 1;
     setLookup(null);
     setManualAmount("");
@@ -438,6 +444,12 @@ export function SendForm() {
                   <span className="font-sans text-dim">
                     resolved via {resolution.domain}
                   </span>
+                </>
+              ) : selectedContact && selectedContact.address === destination.trim() ? (
+                <>
+                  <span className="font-sans text-sm">{selectedContact.nickname}</span>
+                  <br />
+                  {destination.trim()}
                 </>
               ) : (
                 destination.trim()
@@ -502,13 +514,53 @@ export function SendForm() {
           label="Destination address"
           placeholder="G… or name*domain"
           value={destination}
+          list="nyx-contact-addresses"
           onChange={(e) => {
             setDestination(e.target.value);
             setDestinationEpoch((epoch) => epoch + 1);
+            if (selectedContact && e.target.value.trim() !== selectedContact.address) {
+              setSelectedContact(null);
+            }
           }}
           error={fieldErrors.destination}
-          hint="A G… account address, or a federated name*domain address."
+          hint="A G… account address, a federated name*domain address, or a saved contact."
         />
+        <datalist id="nyx-contact-addresses">
+          {contacts.map((c) => (
+            <option key={c.id} value={c.address} label={c.nickname} />
+          ))}
+        </datalist>
+        <div className="flex flex-wrap items-center gap-2">
+          {contacts.length > 0 && (
+            <select
+              aria-label="Saved contacts"
+              value={selectedContact?.id ?? ""}
+              onChange={(e) => {
+                const contact = contacts.find((c) => c.id === e.target.value);
+                if (contact) pickContact(contact);
+              }}
+              className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
+            >
+              <option value="">Pick a saved contact</option>
+              {contacts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nickname}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
+            {showAddressBook ? "Close address book" : "Address book"}
+          </Button>
+          {selectedContact && selectedContact.address === destination.trim() && (
+            <span className="text-sm text-dim">
+              Saved as {selectedContact.nickname}. Check the full address above.
+            </span>
+          )}
+        </div>
+        {showAddressBook && (
+          <AddressBook onSelect={pickContact} onChanged={reloadContacts} />
+        )}
         {federation.status === "resolving" && (
           <p className="text-sm text-dim" role="status">
             Looking up {federation.address}…
@@ -592,13 +644,7 @@ export function SendForm() {
             setManualAmount(e.target.value);
           }}
           error={fieldErrors.amount}
-          hint={
-            isNativeAsset
-              ? reserve
-                ? `Percentage shortcuts use ${spendable} XLM spendable after reserves.`
-                : "Percentage shortcuts are unavailable until XLM reserve data loads."
-              : `Percentage shortcuts use ${spendable} ${selected?.balance.assetCode ?? "asset"} spendable.`
-          }
+          hint={`Available to send: ${spendable} of ${selected?.balance.total ?? "0"} total${selected?.balance.assetCode === "native" && reserve ? ` (${reserve.totalReserved} XLM minimum balance${reserve.estimated ? ", estimated" : ""} plus offer commitments are not sendable)` : selected?.balance.sellingLiabilities && selected.balance.sellingLiabilities !== "0" ? ` (${selected.balance.sellingLiabilities} committed to open offers)` : ""}`}
         />
         <div>
           <div
