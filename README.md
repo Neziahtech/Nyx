@@ -95,18 +95,19 @@ disappear. If you go static, move those headers to host-level configuration
 
 ## Documentation
 
-| Doc                                            | What's inside                               |
-| ---------------------------------------------- | ------------------------------------------- |
-| [Architecture](docs/architecture.md)           | Layers, data flow, where phases 2–3 plug in |
-| [Security](docs/security.md)                   | Key handling, threat model, out of scope    |
-| [Testing checklist](docs/testing-checklist.md) | Manual testnet walkthrough                  |
-| [Roadmap](docs/roadmap.md)                     | Bill payments and anchor off-ramping        |
-| [Contributor backlog](docs/backlog.md)         | Scoped issues ready to pick up              |
-| [Wave guide](docs/wave.md)                     | Contributing through a Drips Stellar Wave   |
-| [Release checklist](docs/release.md)           | Deploy, verify, tag, roll back              |
-| [Maintainers](MAINTAINERS.md)                  | Ownership and response windows              |
-| [Contributing](CONTRIBUTING.md)                | Setup, conventions, PR checklist            |
-| [Changelog](CHANGELOG.md)                      | Release notes (Keep a Changelog)            |
+| Doc                                            | What's inside                                |
+| ---------------------------------------------- | -------------------------------------------- |
+| [Architecture](docs/architecture.md)           | Layers, data flow, where phases 2–3 plug in  |
+| [Security](docs/security.md)                   | Key handling, threat model, out of scope     |
+| [Privacy](docs/privacy.md)                     | Network observability, data flow, disclosure |
+| [Testing checklist](docs/testing-checklist.md) | Manual testnet walkthrough                   |
+| [Roadmap](docs/roadmap.md)                     | Bill payments and anchor off-ramping         |
+| [Contributor backlog](docs/backlog.md)         | Scoped issues ready to pick up               |
+| [Wave guide](docs/wave.md)                     | Contributing through a Drips Stellar Wave    |
+| [Release checklist](docs/release.md)           | Deploy, verify, tag, roll back               |
+| [Maintainers](MAINTAINERS.md)                  | Ownership and response windows               |
+| [Contributing](CONTRIBUTING.md)                | Setup, conventions, PR checklist             |
+| [Changelog](CHANGELOG.md)                      | Release notes (Keep a Changelog)             |
 
 ## License
 
