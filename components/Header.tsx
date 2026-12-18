@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -31,13 +31,29 @@ export function Header() {
   const { publicKey, walletStatus, lock, logout } = useWallet();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [lastWalletStatus, setLastWalletStatus] = useState(walletStatus);
+
+  // Auto-lock must fully close and reset the dialog, not just hide it.
+  // Otherwise unlocking would reopen it with the box already ticked.
+  if (walletStatus !== lastWalletStatus) {
+    setLastWalletStatus(walletStatus);
+    if (walletStatus !== "unlocked") {
+      setConfirmOpen(false);
+      setAcknowledged(false);
+    }
+  }
 
   const isCreate = pathname === "/create" || pathname === "/unlock";
 
-  const doLogout = () => {
-    logout();
+  const closeConfirm = useCallback(() => {
     setConfirmOpen(false);
     setAcknowledged(false);
+  }, []);
+
+  const doLogout = () => {
+    if (!acknowledged) return;
+    logout();
+    closeConfirm();
     router.replace("/create");
   };
 
@@ -82,7 +98,13 @@ export function Header() {
               <Button variant="ghost" onClick={lock}>
                 Lock
               </Button>
-              <Button variant="ghost" onClick={() => setConfirmOpen(true)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setAcknowledged(false);
+                  setConfirmOpen(true);
+                }}
+              >
                 Log out
               </Button>
             </div>
@@ -151,7 +173,25 @@ export function Header() {
             </div>
           </div>
         </div>
-      )}
+        <label className="mt-4 flex items-start gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={acknowledged}
+            onChange={(e) => setAcknowledged(e.target.checked)}
+            className="mt-0.5 accent-blush-500"
+          />
+          I understand this deletes the wallet from this browser, and I have my secret-key
+          backup saved somewhere safe.
+        </label>
+        <div className="mt-5 flex justify-end gap-3">
+          <Button variant="secondary" onClick={closeConfirm}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={!acknowledged} onClick={doLogout}>
+            Delete wallet and log out
+          </Button>
+        </div>
+      </Dialog>
     </header>
   );
 }
