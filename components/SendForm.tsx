@@ -6,6 +6,8 @@ import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { useWallet } from "./WalletProvider";
+import { useConnectivity } from "./ConnectivityProvider";
+import { connectivityGuidance } from "../lib/connectivity";
 import {
   buildSendTransaction,
   estimateFeeXlm,
@@ -18,7 +20,9 @@ import {
   isValidMemo,
   isAmountWithinBalance,
   subtractAmounts,
+  toStroops,
 } from "../lib/stellar/validation";
+import { recordSubmittedTransaction } from "../lib/stellar/tx-tracker";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
 import {
@@ -105,6 +109,9 @@ export function SendForm() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [showAddressBook, setShowAddressBook] = useState(false);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+  const { snapshot } = useConnectivity();
+  const guidance = connectivityGuidance(snapshot);
+  const submissionBlocked = guidance.level === "block";
 
   const reloadContacts = () => {
     setContacts(browserContactStore()?.list() ?? []);
@@ -300,6 +307,10 @@ export function SendForm() {
 
   const goToReview = async () => {
     setError(null);
+    if (submissionBlocked) {
+      setError(guidance.message);
+      return;
+    }
     if (!validateFields()) return;
     // Freshness is enforced here, not just at typing time: re-resolve on
     // entering review and block if the answer moved since confirmation.
@@ -316,6 +327,11 @@ export function SendForm() {
 
   const confirmSend = async () => {
     if (!account || !publicKey) return;
+    if (submissionBlocked) {
+      setError(guidance.message);
+      setStage("review");
+      return;
+    }
     if (!validateFields()) {
       setStage("form");
       return;
@@ -369,6 +385,21 @@ export function SendForm() {
         baseFee: baseFee?.toString(),
       });
       const hash = await signAndSubmit(tx);
+      // Record the public hash and payment intent so the tracker can follow it
+      // across reloads; never stores XDR, keys, or session data.
+      try {
+        recordSubmittedTransaction({
+          hash,
+          network: stellarConfig.name,
+          account: publicKey,
+          destination: resolution ? resolution.accountId : destination.trim(),
+          assetCode: asset.assetCode,
+          assetIssuer: asset.assetIssuer,
+          amountStroops: toStroops(amount.trim()).toString(),
+        });
+      } catch {
+        // Tracking is best-effort and must never fail a submitted payment.
+      }
       setTxHash(hash);
       setStage("done");
       // Rate-limited balance refresh (never faster than 10s).
@@ -443,8 +474,7 @@ export function SendForm() {
                     resolved via {resolution.domain}
                   </span>
                 </>
-              ) : selectedContact &&
-                selectedContact.address === destination.trim() ? (
+              ) : selectedContact && selectedContact.address === destination.trim() ? (
                 <>
                   <span className="font-sans text-sm">{selectedContact.nickname}</span>
                   <br />
@@ -481,6 +511,15 @@ export function SendForm() {
             <dd className="text-ink">{feeXlm ? `${feeXlm} XLM` : "unknown"}</dd>
           </div>
         </dl>
+        {guidance.message && (
+          <p
+            role="status"
+            aria-live="polite"
+            className={`mt-3 text-sm ${submissionBlocked ? "text-danger" : "text-dim"}`}
+          >
+            {guidance.message}
+          </p>
+        )}
         {error && <p className="mt-3 text-sm text-danger">{error}</p>}
         <div className="mt-5 flex gap-3">
           <Button
@@ -490,7 +529,10 @@ export function SendForm() {
           >
             Back
           </Button>
-          <Button onClick={() => void confirmSend()} disabled={stage === "sending"}>
+          <Button
+            onClick={() => void confirmSend()}
+            disabled={stage === "sending" || submissionBlocked}
+          >
             {stage === "sending"
               ? "Signing and submitting…"
               : `Confirm and send on ${stellarConfig.name}`}
@@ -548,10 +590,7 @@ export function SendForm() {
               ))}
             </select>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => setShowAddressBook((open) => !open)}
-          >
+          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
             {showAddressBook ? "Close address book" : "Address book"}
           </Button>
           {selectedContact && selectedContact.address === destination.trim() && (
@@ -658,11 +697,20 @@ export function SendForm() {
               : undefined
           }
         />
+        {guidance.message && (
+          <p
+            role="status"
+            aria-live="polite"
+            className={`text-sm ${submissionBlocked ? "text-danger" : "text-dim"}`}
+          >
+            {guidance.message}
+          </p>
+        )}
         {error && stage === "form" && <p className="text-sm text-danger">{error}</p>}
         <div>
           <Button
             onClick={() => void goToReview()}
-            disabled={status === "loading" || !account}
+            disabled={status === "loading" || !account || submissionBlocked}
           >
             Review payment
           </Button>

@@ -4,12 +4,28 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "./ui/Button";
-import { Card, CardTitle } from "./ui/Card";
+import { Card } from "./ui/Card";
+import { Badge } from "./ui/Badge";
 import { Input } from "./ui/Input";
+import { AnchorDirectory } from "./AnchorDirectory";
+import { AnchorQuote } from "./AnchorQuote";
 import { useWallet } from "./WalletProvider";
 import { friendlyErrorMessage } from "../lib/errors";
 import { stellarConfig } from "../lib/stellar/config";
 import { isValidAmount, isValidMemo } from "../lib/stellar/validation";
+import {
+  ANCHOR_FLOW_STEPS,
+  anchorFlowEnabled,
+  anchorProtocols,
+  checkAnchorPreconditions,
+  findPendingMatch,
+  nextAnnouncement,
+  pendingBelongsToAccount,
+  type AnchorProtocol,
+  type AnnouncementState,
+} from "../lib/anchors/registry";
+import { getIndicativeQuote, type Sep38Quote } from "../lib/anchors/sep38";
+import { Sep6Client, type Sep6Transaction } from "../lib/anchors/sep6";
 import {
   anchorsForNetwork,
   Sep24Client,
@@ -32,14 +48,14 @@ import {
 } from "../lib/anchors/sep24";
 
 /**
- * SEP-24 anchor deposit/withdraw UI (issue #57).
+ * Anchor deposit/withdraw flow shell (issue #61, built on #57).
  *
- * The only allowlisted anchor is Stellar's practice test anchor, enabled
- * only on a testnet config and labelled as such (no real cash). With an allowlisted
- * anchor it runs form -> trustline pre-check -> SEP-10 + interactive
- * session -> "you are leaving Nyx" interstitial -> popup (same-tab redirect
- * if blocked) -> strict postMessage callback, with the transaction id
- * persisted locally for reload recovery, resume, and dismiss.
+ * Steps: choose an allowlisted anchor and asset/direction (with trustline
+ * and reserve pre-checks and an indicative SEP-38 draft quote) ->
+ * authenticate (SEP-10) and start SEP-24 interactive or SEP-6 API ->
+ * open the anchor / submit -> track status. The transaction id is
+ * persisted before anything opens so reload, back navigation, abandonment,
+ * and account switches never lose or duplicate a transfer in flight.
  */
 
 export interface AnchorFlowProps {
@@ -50,29 +66,88 @@ export interface AnchorFlowProps {
   launchDeps?: LaunchDeps;
 }
 
-type Stage = "form" | "starting" | "leaving" | "waiting" | "returned";
+type Stage = "form" | "starting" | "leaving" | "waiting" | "submitted" | "returned";
+
+const STAGE_STEP: Record<Stage, number> = {
+  form: 0,
+  starting: 1,
+  leaving: 2,
+  waiting: 3,
+  submitted: 2,
+  returned: 3,
+};
+
+const STAGE_ANNOUNCEMENTS: Record<Stage, string> = {
+  form: "Step 1: choose an anchor, asset, and amount.",
+  starting: "Step 2: authenticating with the anchor and starting the transfer.",
+  leaving: "Step 3: confirm the details before opening the anchor site.",
+  waiting: "Step 4: finish the transfer in the anchor window. Status tracking is ready.",
+  submitted:
+    "Step 3 complete: transfer submitted to the anchor. You can check its status.",
+  returned: "Step 4: the anchor reported back. Check the result below.",
+};
+
+const FIELD_ANCHORS: Record<string, string> = {
+  asset: "anchor-asset",
+  amount: "anchor-amount",
+  memo: "anchor-memo",
+};
+
+function StepIndicator({ current }: { current: number }) {
+  return (
+    <nav aria-label="Anchor flow steps" className="mx-auto mb-4 w-full max-w-md">
+      <ol className="flex flex-wrap gap-2 text-xs">
+        {ANCHOR_FLOW_STEPS.map((label, index) => {
+          const isCurrent = index === current;
+          return (
+            <li
+              key={label}
+              aria-current={isCurrent ? "step" : undefined}
+              className={`rounded-full px-2.5 py-0.5 ${
+                isCurrent
+                  ? "bg-blush-100 font-semibold text-blush-600"
+                  : index < current
+                    ? "text-ink"
+                    : "text-dim"
+              }`}
+            >
+              {index + 1}. {label}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
 
 export function AnchorFlow({
   anchors = anchorsForNetwork(stellarConfig.name),
   deps,
   launchDeps,
 }: AnchorFlowProps) {
-  const { publicKey, balances, notFunded, status, friendlyError, refresh } = useWallet();
+  const { publicKey, balances, reserve, notFunded, status, friendlyError, refresh } =
+    useWallet();
 
   const [anchorId, setAnchorId] = useState(anchors[0]?.id ?? "");
   const [direction, setDirection] = useState<AnchorDirection>("deposit");
   const [assetCode, setAssetCode] = useState(anchors[0]?.assets[0]?.code ?? "");
+  const [protocol, setProtocol] = useState<AnchorProtocol>("sep24");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [info, setInfo] = useState<Sep24Info | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<Sep38Quote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>("form");
   const [session, setSession] = useState<InteractiveSession | null>(null);
+  const [apiResult, setApiResult] = useState<Sep6Transaction | null>(null);
   const [returned, setReturned] = useState<{ id: string; status?: string } | null>(null);
   const [pending, setPending] = useState<PendingAnchorRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
 
   // Double-submit guard: a ref, so two clicks in the same tick cannot both
   // pass before React re-renders the disabled state. Sep24Client is also
@@ -82,12 +157,27 @@ export function AnchorFlow({
   const sessionRef = useRef<InteractiveSession | null>(null);
   // eslint-disable-next-line react-hooks/refs -- mirror of session for the message listener
   sessionRef.current = session;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const lastStageRef = useRef<Stage>("form");
+  const announcementRef = useRef<AnnouncementState>({ text: "", lastAt: 0 });
+  const identityRef = useRef<string | null>(null);
+  const networkRef = useRef(stellarConfig.name);
+
+  const announce = useCallback((text: string, force = false) => {
+    const next = nextAnnouncement(announcementRef.current, text, Date.now(), force);
+    if (next.changed) {
+      announcementRef.current = { text: next.text, lastAt: next.lastAt };
+      setAnnouncement(next.text);
+    }
+  }, []);
 
   const anchor = useMemo(
     () => anchors.find((a) => a.id === anchorId) ?? anchors[0],
     [anchors, anchorId]
   );
   const asset = anchor?.assets.find((a) => a.code === assetCode) ?? anchor?.assets[0];
+  const protocols = useMemo(() => (anchor ? anchorProtocols(anchor) : []), [anchor]);
   const client = useMemo(
     () => (anchor ? new Sep24Client(anchor, deps) : null),
     [anchor, deps]
@@ -117,6 +207,71 @@ export function AnchorFlow({
     // Mount-only: anchors/storage identity changes are handled by reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep the selected protocol valid for the chosen anchor.
+  useEffect(() => {
+    if (protocols.length > 0 && !protocols.includes(protocol)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- keep protocol valid when anchor changes
+      setProtocol(protocols[0]);
+    }
+  }, [protocols, protocol]);
+
+  // Focus the step heading when the stage changes (not on first render).
+  useEffect(() => {
+    if (lastStageRef.current !== stage) {
+      lastStageRef.current = stage;
+      headingRef.current?.focus();
+    }
+  }, [stage]);
+
+  // Polite live-region announcement on every stage change.
+  useEffect(() => {
+    announce(STAGE_ANNOUNCEMENTS[stage], true);
+  }, [stage, announce]);
+
+  // Focus the error summary when validation errors appear.
+  const errorKey = JSON.stringify(fieldErrors);
+  useEffect(() => {
+    if (Object.keys(fieldErrors).length > 0) {
+      errorSummaryRef.current?.focus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorKey]);
+
+  // Account or network switch mid-flow: reset the visible flow to step 1.
+  // Pending records stay in storage tied to their original account, so they
+  // are never resumed for the new account.
+  useEffect(() => {
+    const prev = identityRef.current;
+    if (prev !== null && prev !== publicKey) {
+      setStage("form");
+      setSession(null);
+      setApiResult(null);
+      setReturned(null);
+      setError(null);
+      setFieldErrors({});
+      setQuote(null);
+      setQuoteError(null);
+      reloadPending();
+      announce("Account changed. The anchor flow was reset to step 1.", true);
+    }
+    identityRef.current = publicKey;
+  }, [publicKey, reloadPending, announce]);
+
+  useEffect(() => {
+    if (networkRef.current !== stellarConfig.name) {
+      networkRef.current = stellarConfig.name;
+      setStage("form");
+      setSession(null);
+      setApiResult(null);
+      setReturned(null);
+      setError(null);
+      setFieldErrors({});
+      setQuote(null);
+      setQuoteError(null);
+      reloadPending();
+    }
+  }, [reloadPending]);
 
   // Anchor /info for enabled + min/max display. Failure is shown, not
   // hidden, but does not block starting (the anchor validates server-side).
@@ -168,49 +323,114 @@ export function AnchorFlow({
 
   const assetInfo = asset ? info?.[direction][asset.code] : undefined;
 
-  // Trustline pre-check: native XLM needs none; an issued asset must
-  // already be trusted (matching code AND issuer) before deposit/withdraw.
-  const hasTrustline =
-    !asset ||
-    !asset.issuer ||
-    balances.some((b) => b.assetCode === asset.code && b.assetIssuer === asset.issuer);
-  const trustlineKnown = status === "ready" && !notFunded;
+  const preconditions = checkAnchorPreconditions({
+    asset,
+    direction,
+    balances,
+    reserve,
+    notFunded,
+    accountReady: status === "ready",
+  });
+  const duplicatePending = findPendingMatch(pending, {
+    anchorId: anchor?.id ?? "",
+    assetCode: asset?.code ?? "",
+    direction,
+    account: publicKey ?? "",
+  });
 
   const validateFields = (): boolean => {
     const errs: Record<string, string> = {};
     if (!asset) errs.asset = "This anchor has no allowlisted assets in Nyx.";
+    if (assetInfo && !assetInfo.enabled) {
+      errs.asset = `The anchor is not currently accepting ${asset?.code ?? "this asset"} for ${direction}.`;
+    }
     if (amount && !isValidAmount(amount)) {
       errs.amount = "Enter a positive amount with at most 7 decimal places.";
+    } else if (amount && isValidAmount(amount) && assetInfo && asset) {
+      try {
+        assertAmountWithinInfo(amount.trim(), assetInfo, asset.code);
+      } catch (e) {
+        errs.amount =
+          e instanceof Error && e.message
+            ? e.message
+            : "Amount is outside the anchor's limits.";
+      }
     }
-    if (memo && !isValidMemo(memo)) errs.memo = "Memo must be at most 28 bytes.";
+    if (memo && !isValidMemo(memo)) {
+      errs.memo = "Memo must be at most 28 bytes.";
+    }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
+  const clearQuote = () => {
+    setQuote(null);
+    setQuoteError(null);
+  };
+
+  const requestQuote = async () => {
+    if (!anchor || !asset) return;
+    if (!isValidAmount(amount.trim())) {
+      setQuoteError("Enter a positive amount first to get an indicative quote.");
+      return;
+    }
+    setQuoteLoading(true);
+    setQuoteError(null);
+    try {
+      const result = await getIndicativeQuote(
+        anchor,
+        { direction, asset, amount: amount.trim() },
+        { fetchFn: deps?.fetchFn, signal: deps?.signal, now: deps?.now }
+      );
+      setQuote(result);
+      announce(
+        "Indicative quote received. SEP-38 is a draft standard; confirm figures on the anchor site.",
+        false
+      );
+    } catch (e) {
+      console.error(friendlyErrorMessage(e));
+      setQuoteError(friendlyError(e));
+    } finally {
+      setQuoteLoading(false);
+    }
+  };
+
   const start = async () => {
     if (startingRef.current || !client || !anchor || !asset || !publicKey) return;
+    if (preconditions.length > 0 || duplicatePending) return;
+    if (!protocols.includes(protocol)) {
+      setError("This anchor does not support the selected flow.");
+      return;
+    }
     if (!validateFields()) return;
-    if (trustlineKnown && !hasTrustline) return; // blocked below with a link
     startingRef.current = true;
     setStage("starting");
     setError(null);
     try {
-      if (assetInfo && !assetInfo.enabled) {
-        throw new Error(
-          `The anchor is not currently accepting ${asset.code} for ${direction}.`
-        );
+      if (protocol === "sep6") {
+        const sep6 = new Sep6Client(anchor, deps);
+        const started = await sep6.start({
+          direction,
+          assetCode: asset.code,
+          account: publicKey,
+          amount: amount.trim() || undefined,
+          memo: memo || undefined,
+        });
+        setApiResult(started.transaction);
+        reloadPending();
+        setStage("submitted");
+      } else {
+        const started = await client.start({
+          direction,
+          assetCode: asset.code,
+          account: publicKey,
+          amount: amount.trim() || undefined,
+          memo: memo || undefined,
+        });
+        setSession(started);
+        reloadPending();
+        setStage("leaving");
       }
-      if (amount) assertAmountWithinInfo(amount.trim(), assetInfo, asset.code);
-      const started = await client.start({
-        direction,
-        assetCode: asset.code,
-        account: publicKey,
-        amount: amount.trim() || undefined,
-        memo: memo || undefined,
-      });
-      setSession(started);
-      reloadPending();
-      setStage("leaving");
     } catch (e) {
       console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
@@ -240,6 +460,18 @@ export function AnchorFlow({
   };
 
   const resume = (record: PendingAnchorRecord) => {
+    if (!pendingBelongsToAccount(record, publicKey)) {
+      setError(
+        "This session belongs to a different account. Switch back to that account to resume it."
+      );
+      return;
+    }
+    if (record.protocol === "sep6") {
+      setError(
+        "SEP-6 transfers have no anchor page to resume. Use Check status instead."
+      );
+      return;
+    }
     const recordAnchor = anchors.find((a) => a.id === record.anchorId);
     if (!recordAnchor || !record.interactiveUrl) {
       setError(
@@ -250,6 +482,9 @@ export function AnchorFlow({
     setAnchorId(recordAnchor.id);
     setDirection(record.direction);
     setAssetCode(record.assetCode);
+    if (anchorProtocols(recordAnchor).includes("sep24")) {
+      setProtocol("sep24");
+    }
     setSession({
       id: record.id,
       url: record.interactiveUrl,
@@ -267,8 +502,9 @@ export function AnchorFlow({
 
   const dismiss = (id: string) => {
     setPending(dismissPendingRecord(id, anchors, storage));
-    if (session?.id === id) {
+    if (session?.id === id || apiResult?.id === id) {
       setSession(null);
+      setApiResult(null);
       setStage("form");
     }
   };
@@ -276,14 +512,27 @@ export function AnchorFlow({
   const checkStatus = async (record: PendingAnchorRecord) => {
     const recordAnchor = anchors.find((a) => a.id === record.anchorId);
     if (!recordAnchor || !publicKey || checkingId) return;
+    if (!pendingBelongsToAccount(record, publicKey)) {
+      setError(
+        "This transaction belongs to a different account. Switch back to that account to check its status."
+      );
+      return;
+    }
     setCheckingId(record.id);
     setError(null);
     try {
-      const result = await new Sep24Client(recordAnchor, deps).transactionStatus(
-        record.id,
-        publicKey
-      );
+      const result =
+        record.protocol === "sep6"
+          ? await new Sep6Client(recordAnchor, deps).transactionStatus(
+              record.id,
+              publicKey
+            )
+          : await new Sep24Client(recordAnchor, deps).transactionStatus(
+              record.id,
+              publicKey
+            );
       setPending(updatePendingStatus(record.id, result.status, anchors, storage));
+      announce(`Transaction ${record.id} status: ${result.status}.`, false);
     } catch (e) {
       console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
@@ -294,49 +543,71 @@ export function AnchorFlow({
 
   const pendingList = pending.length > 0 && (
     <Card className="mx-auto mt-4 max-w-md">
-      <CardTitle>Anchor sessions on this device</CardTitle>
+      <h2 className="mb-3 text-base font-semibold text-ink">
+        Anchor sessions on this device
+      </h2>
       <ul className="space-y-3">
-        {pending.map((record) => (
-          <li key={record.id} className="rounded-xl border border-blush-200 p-3">
-            <p className="text-sm text-ink">
-              {record.direction === "deposit" ? "Deposit" : "Withdraw"} {record.assetCode}{" "}
-              via {record.anchorName} —{" "}
-              {record.state === "returned"
-                ? `returned${record.status ? ` (${record.status})` : ""}`
-                : "pending"}
-            </p>
-            {(record.amount || record.memo) && (
-              <p className="mt-1 break-all text-xs text-dim">
-                {record.amount ? `Amount ${record.amount} ${record.assetCode}` : null}
-                {record.amount && record.memo ? " · " : null}
-                {record.memo ? `Memo ${record.memo}` : null}
+        {pending.map((record) => {
+          const mine = pendingBelongsToAccount(record, publicKey);
+          const canResume =
+            mine &&
+            record.state === "pending" &&
+            record.protocol !== "sep6" &&
+            Boolean(record.interactiveUrl);
+          return (
+            <li key={record.id} className="rounded-xl border border-blush-200 p-3">
+              <p className="text-sm text-ink">
+                {record.direction === "deposit" ? "Deposit" : "Withdraw"}{" "}
+                {record.assetCode} via {record.anchorName} —{" "}
+                {record.state === "returned"
+                  ? `returned${record.status ? ` (${record.status})` : ""}`
+                  : `pending${record.status ? ` (${record.status})` : ""}`}
               </p>
-            )}
-            <p className="mt-1 break-all font-mono text-xs text-dim">
-              Transaction {record.id}
-            </p>
-            <p className="text-xs text-dim">
-              Started {new Date(record.createdAt).toLocaleString()}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {record.state === "pending" && record.interactiveUrl && (
-                <Button variant="secondary" onClick={() => resume(record)}>
+              <p className="mt-1 text-xs text-dim">
+                {record.protocol === "sep6" ? "API (SEP-6)" : "Interactive (SEP-24)"} ·
+                Account {record.account.slice(0, 6)}…{record.account.slice(-4)}
+              </p>
+              {(record.amount || record.memo) && (
+                <p className="mt-1 break-all text-xs text-dim">
+                  {record.amount ? `Amount ${record.amount} ${record.assetCode}` : null}
+                  {record.amount && record.memo ? " · " : null}
+                  {record.memo ? `Memo ${record.memo}` : null}
+                </p>
+              )}
+              <p className="mt-1 break-all font-mono text-xs text-dim">
+                Transaction {record.id}
+              </p>
+              <p className="text-xs text-dim">
+                Started {new Date(record.createdAt).toLocaleString()}
+              </p>
+              {!mine && (
+                <p className="mt-1 text-xs text-dim" role="status">
+                  Started with a different account. Switch back to that account to resume
+                  or check it.
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => resume(record)}
+                  disabled={!canResume}
+                >
                   Resume
                 </Button>
-              )}
-              <Button
-                variant="secondary"
-                onClick={() => void checkStatus(record)}
-                disabled={checkingId === record.id || !publicKey}
-              >
-                {checkingId === record.id ? "Checking…" : "Check status"}
-              </Button>
-              <Button variant="ghost" onClick={() => dismiss(record.id)}>
-                Dismiss
-              </Button>
-            </div>
-          </li>
-        ))}
+                <Button
+                  variant="secondary"
+                  onClick={() => void checkStatus(record)}
+                  disabled={checkingId === record.id || !mine}
+                >
+                  {checkingId === record.id ? "Checking…" : "Check status"}
+                </Button>
+                <Button variant="ghost" onClick={() => dismiss(record.id)}>
+                  Dismiss
+                </Button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       <p className="mt-3 text-xs text-dim">
         Anchor status is advisory. Anything that moved value on-chain should be verified
@@ -345,17 +616,37 @@ export function AnchorFlow({
     </Card>
   );
 
+  if (!anchorFlowEnabled()) {
+    return (
+      <>
+        <Card className="mx-auto max-w-md">
+          <h2 className="mb-3 text-base font-semibold text-ink">Anchor flow is off</h2>
+          <p className="text-sm text-ink">
+            The anchor deposit/withdraw flow is turned off by a feature flag in this
+            build.
+          </p>
+          <p className="mt-2 text-sm text-dim">
+            You can still receive assets directly and manage trustlines.
+          </p>
+        </Card>
+        {pendingList}
+      </>
+    );
+  }
+
   if (!anchor || !client) {
     return (
       <>
         <Card className="mx-auto max-w-md">
-          <CardTitle>Deposit / withdraw with an anchor</CardTitle>
+          <h2 className="mb-3 text-base font-semibold text-ink">
+            Deposit / withdraw with an anchor
+          </h2>
           <p className="text-sm text-ink">No anchor is configured in Nyx yet.</p>
           <p className="mt-2 text-sm text-dim">
-            Anchor deposit and withdrawal (SEP-24) is implemented, but Nyx only talks to
-            anchors on a reviewed allowlist, and no anchor is enabled on this network (the
-            practice test anchor runs on testnet only). Nyx will not send you to an
-            unreviewed third party with your account details.
+            Anchor deposit and withdrawal (SEP-24 / SEP-6) is implemented, but Nyx only
+            talks to anchors on a reviewed allowlist, and no anchor is enabled on this
+            network (the practice test anchor runs on testnet only). Nyx will not send you
+            to an unreviewed third party with your account details.
           </p>
           <p className="mt-3 text-sm text-dim">
             You can still receive assets directly to your address, and manage trustlines
@@ -389,9 +680,19 @@ export function AnchorFlow({
       origin = "";
     }
     return (
-      <>
-        <Card className="mx-auto max-w-md">
-          <CardTitle>You are leaving Nyx</CardTitle>
+      <div className="mx-auto max-w-md">
+        <StepIndicator current={STAGE_STEP.leaving} />
+        <div className="sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        <Card>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="mb-3 text-base font-semibold text-ink outline-none"
+          >
+            You are leaving Nyx
+          </h2>
           <p className="text-sm text-ink">
             {session.resumed ? "Resuming your" : "Your"} {session.direction} of{" "}
             {session.assetCode} continues on {anchor.name}&apos;s own site
@@ -404,9 +705,6 @@ export function AnchorFlow({
             , which handles identity checks and payment details. Nyx never sees or holds
             your fiat, and the anchor cannot move funds from your wallet.
           </p>
-          {/* Amount/memo this exact session was created with — especially
-              on resume, so the figures are confirmed before relaunching
-              instead of silently carrying whatever was entered earlier. */}
           <dl className="mt-3 space-y-1 text-sm text-ink">
             <div className="flex gap-2">
               <dt className="font-medium">Amount:</dt>
@@ -431,13 +729,30 @@ export function AnchorFlow({
             It opens in a popup. If your browser blocks the popup, this tab will go to the
             anchor instead and you can return here afterwards.
           </p>
-          {error && <p className="mt-3 text-sm text-danger">{error}</p>}
-          <div className="mt-5 flex gap-3">
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                // Back keeps the created transaction id: the pending record
+                // stays saved and can be resumed or tracked below.
+                setSession(null);
+                setStage("form");
+                reloadPending();
+              }}
+            >
+              Back
+            </Button>
             <Button
               variant="secondary"
               onClick={() => {
                 setSession(null);
                 setStage("form");
+                reloadPending();
               }}
             >
               Not now
@@ -447,16 +762,26 @@ export function AnchorFlow({
             </Button>
           </div>
         </Card>
-        {pendingList}
-      </>
+        <div className="mt-4">{pendingList}</div>
+      </div>
     );
   }
 
   if (stage === "waiting" && session) {
     return (
-      <>
-        <Card className="mx-auto max-w-md">
-          <CardTitle>Waiting for {anchor.name}</CardTitle>
+      <div className="mx-auto max-w-md">
+        <StepIndicator current={STAGE_STEP.waiting} />
+        <div className="sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        <Card>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="mb-3 text-base font-semibold text-ink outline-none"
+          >
+            Waiting for {anchor.name}
+          </h2>
           <p className="text-sm text-ink">
             Finish the {session.direction} in the anchor window. Nyx is listening for its
             completion message and will record the result here.
@@ -481,16 +806,96 @@ export function AnchorFlow({
             </Button>
           </div>
         </Card>
-        {pendingList}
-      </>
+        <div className="mt-4">{pendingList}</div>
+      </div>
+    );
+  }
+
+  if (stage === "submitted" && apiResult) {
+    const record = pending.find((r) => r.id === apiResult.id);
+    return (
+      <div className="mx-auto max-w-md">
+        <StepIndicator current={STAGE_STEP.submitted} />
+        <div className="sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        <Card>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="mb-3 text-base font-semibold text-ink outline-none"
+          >
+            Transfer submitted to {anchor.name}
+          </h2>
+          <p className="text-sm text-ink">
+            The anchor accepted your {direction} request for{" "}
+            {apiResult.id ? asset?.code : ""}. Its reported status is{" "}
+            <span className="font-medium">{record?.status ?? apiResult.status}</span>.
+          </p>
+          <p className="mt-2 break-all font-mono text-xs text-dim">
+            Anchor transaction {apiResult.id} — saved on this device.
+          </p>
+          <p className="mt-2 text-xs text-dim">
+            This is the anchor&apos;s report, not proof of settlement. Check its status
+            below and verify balances in your history before treating it as complete.
+          </p>
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setApiResult(null);
+                setStage("form");
+                reloadPending();
+              }}
+            >
+              Back
+            </Button>
+            {record && (
+              <Button
+                variant="secondary"
+                onClick={() => void checkStatus(record)}
+                disabled={checkingId === record.id}
+              >
+                {checkingId === record.id ? "Checking…" : "Check status"}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setApiResult(null);
+                setStage("form");
+                reloadPending();
+              }}
+            >
+              Start another
+            </Button>
+          </div>
+        </Card>
+        <div className="mt-4">{pendingList}</div>
+      </div>
     );
   }
 
   if (stage === "returned" && returned) {
     return (
-      <>
-        <Card className="mx-auto max-w-md">
-          <CardTitle>Anchor session returned</CardTitle>
+      <div className="mx-auto max-w-md">
+        <StepIndicator current={STAGE_STEP.returned} />
+        <div className="sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        <Card>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="mb-3 text-base font-semibold text-ink outline-none"
+          >
+            Anchor session returned
+          </h2>
           <p className="text-sm text-ink">
             {anchor.name} reported back
             {returned.status ? (
@@ -527,21 +932,39 @@ export function AnchorFlow({
             </Link>
           </div>
         </Card>
-        {pendingList}
-      </>
+        <div className="mt-4">{pendingList}</div>
+      </div>
     );
   }
 
   const starting = stage === "starting";
-  const blockedByTrustline = trustlineKnown && !hasTrustline && !!asset?.issuer;
+  const errorEntries = Object.entries(fieldErrors);
+  const blocked = preconditions.length > 0 || Boolean(duplicatePending);
+  const quoteAvailable = Boolean(anchor.quoteServer);
+  const canRequestQuote = Boolean(asset && amount.trim() && isValidAmount(amount.trim()));
 
   return (
-    <>
-      <Card className="mx-auto max-w-md">
-        <CardTitle>Deposit / withdraw with an anchor</CardTitle>
+    <div className="mx-auto max-w-md">
+      <StepIndicator current={STAGE_STEP[stage]} />
+      <div className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </div>
+      <Card>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-base font-semibold text-ink outline-none"
+          >
+            Deposit / withdraw with an anchor
+          </h2>
+          {stellarConfig.name === "testnet" && (
+            <Badge tone="blush">Testnet preview</Badge>
+          )}
+        </div>
         <p className="mb-4 text-sm text-dim">
-          Nyx authenticates you to the anchor and opens its hosted flow. The anchor
-          handles identity checks and fiat; Nyx stays a client only.
+          Nyx authenticates you to the anchor and opens its hosted flow or submits an API
+          request. The anchor handles identity checks and fiat; Nyx stays a client only.
         </p>
         {anchor.practice && (
           <p className="mb-4 rounded-xl border border-blush-200 p-3 text-sm text-ink">
@@ -550,36 +973,32 @@ export function AnchorFlow({
           </p>
         )}
 
-        {anchors.length > 1 && (
-          <div className="mb-3 flex flex-col gap-1">
-            <label htmlFor="anchor-select" className="text-sm font-medium text-ink">
-              Anchor
-            </label>
-            <select
-              id="anchor-select"
-              className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
-              value={anchor.id}
-              onChange={(e) => {
-                setAnchorId(e.target.value);
-                const next = anchors.find((a) => a.id === e.target.value);
-                if (next?.assets[0]) setAssetCode(next.assets[0].code);
-              }}
-            >
-              {anchors.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <AnchorDirectory
+          anchors={anchors}
+          selectedId={anchor.id}
+          disabled={starting}
+          onSelect={(id) => {
+            setAnchorId(id);
+            const next = anchors.find((a) => a.id === id);
+            if (next?.assets[0]) setAssetCode(next.assets[0].code);
+            const nextProtocols = next ? anchorProtocols(next) : [];
+            if (nextProtocols.length > 0) setProtocol(nextProtocols[0]);
+            clearQuote();
+            setError(null);
+            setFieldErrors({});
+          }}
+        />
 
         <div className="mb-3 flex gap-2" role="group" aria-label="Direction">
           {(["deposit", "withdraw"] as const).map((d) => (
             <Button
               key={d}
               variant={direction === d ? "primary" : "secondary"}
-              onClick={() => setDirection(d)}
+              onClick={() => {
+                setDirection(d);
+                clearQuote();
+                setFieldErrors({});
+              }}
               aria-pressed={direction === d}
             >
               {d === "deposit" ? "Deposit" : "Withdraw"}
@@ -595,7 +1014,13 @@ export function AnchorFlow({
             id="anchor-asset"
             className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
             value={asset?.code ?? ""}
-            onChange={(e) => setAssetCode(e.target.value)}
+            aria-invalid={fieldErrors.asset ? true : undefined}
+            aria-describedby={fieldErrors.asset ? "anchor-asset-error" : undefined}
+            onChange={(e) => {
+              setAssetCode(e.target.value);
+              clearQuote();
+              setFieldErrors({});
+            }}
           >
             {anchor.assets.map((a) => (
               <option key={`${a.code}:${a.issuer ?? "native"}`} value={a.code}>
@@ -604,7 +1029,9 @@ export function AnchorFlow({
             ))}
           </select>
           {fieldErrors.asset && (
-            <p className="text-xs text-danger">{fieldErrors.asset}</p>
+            <p id="anchor-asset-error" className="text-xs text-danger">
+              {fieldErrors.asset}
+            </p>
           )}
           {assetInfo && (
             <p className="text-xs text-dim">
@@ -627,16 +1054,84 @@ export function AnchorFlow({
           )}
         </div>
 
+        {protocols.length > 1 && (
+          <div className="mb-3">
+            <p className="text-sm font-medium text-ink" id="anchor-protocol-label">
+              Flow type
+            </p>
+            <div
+              className="mt-1 flex flex-wrap gap-2"
+              role="group"
+              aria-labelledby="anchor-protocol-label"
+            >
+              {protocols.map((p) => (
+                <Button
+                  key={p}
+                  variant={protocol === p ? "primary" : "secondary"}
+                  aria-pressed={protocol === p}
+                  onClick={() => setProtocol(p)}
+                  disabled={starting}
+                >
+                  {p === "sep24" ? "Interactive (SEP-24)" : "API (SEP-6)"}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {errorEntries.length > 0 && (
+          <div
+            ref={errorSummaryRef}
+            tabIndex={-1}
+            role="alert"
+            aria-labelledby="anchor-error-summary-title"
+            className="mb-3 rounded-xl border border-danger/30 bg-danger/5 p-3 outline-none"
+          >
+            <p
+              id="anchor-error-summary-title"
+              className="text-sm font-medium text-danger"
+            >
+              Fix these before continuing
+            </p>
+            <ul className="mt-1 list-disc pl-5 text-sm text-danger">
+              {errorEntries.map(([field, message]) => (
+                <li key={field}>
+                  <a
+                    href={`#${FIELD_ANCHORS[field] ?? "anchor-amount"}`}
+                    className="underline"
+                  >
+                    {message}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="space-y-3">
           <Input
+            id="anchor-amount"
             label="Amount (optional)"
             inputMode="decimal"
             placeholder="Leave blank to choose at the anchor"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              clearQuote();
+            }}
             error={fieldErrors.amount}
           />
+          <AnchorQuote
+            quote={quote}
+            loading={quoteLoading}
+            error={quoteError}
+            asset={asset}
+            quoteAvailable={quoteAvailable}
+            canRequest={canRequestQuote}
+            onRequest={() => void requestQuote()}
+          />
           <Input
+            id="anchor-memo"
             label="Memo (optional)"
             placeholder="At most 28 bytes"
             value={memo}
@@ -645,33 +1140,60 @@ export function AnchorFlow({
           />
         </div>
 
-        {notFunded && (
-          <p className="mt-3 text-sm text-danger">
-            This account does not exist on the network yet, so an anchor cannot deposit to
-            it. Fund it first, then come back.
-          </p>
-        )}
-        {blockedByTrustline && asset && (
-          <div className="mt-3 rounded-xl border border-blush-200 p-3">
-            <p className="text-sm text-ink">
-              You do not have a trustline for {asset.code} from this issuer yet, so your
-              account cannot receive or hold it. Add the trustline first, then start the{" "}
-              {direction}.
-            </p>
-            <Link
-              href="/trustlines"
-              className="mt-2 inline-block text-sm font-medium text-blush-500 hover:text-blush-600"
-            >
-              Add a trustline →
-            </Link>
+        {preconditions.length > 0 && (
+          <div className="mt-3 space-y-2" role="status" aria-live="polite">
+            {preconditions.map((issue) => (
+              <div
+                key={issue.code}
+                className="rounded-xl border border-blush-200 bg-blush-50 p-3"
+              >
+                <p className="text-sm text-ink">{issue.message}</p>
+                {issue.action && (
+                  <Link
+                    href={
+                      issue.action === "trustlines"
+                        ? "/trustlines"
+                        : issue.action === "receive"
+                          ? "/receive"
+                          : "/"
+                    }
+                    className="mt-2 inline-block text-sm font-medium text-blush-500 hover:text-blush-600"
+                  >
+                    {issue.actionLabel} →
+                  </Link>
+                )}
+              </div>
+            ))}
           </div>
         )}
-        {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+
+        {duplicatePending && (
+          <div className="mt-3 rounded-xl border border-blush-200 p-3" role="status">
+            <p className="text-sm text-ink">
+              You already have a pending {direction} of {asset?.code} with this anchor
+              (transaction {duplicatePending.id}). Resume it, check its status, or dismiss
+              it below before starting another.
+            </p>
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
+          </p>
+        )}
 
         <div className="mt-5">
           <Button
             onClick={() => void start()}
-            disabled={starting || blockedByTrustline || notFunded || !publicKey || !asset}
+            disabled={
+              starting ||
+              blocked ||
+              !publicKey ||
+              !asset ||
+              protocols.length === 0 ||
+              (assetInfo ? !assetInfo.enabled : false)
+            }
           >
             {starting
               ? "Authenticating with the anchor…"
@@ -681,10 +1203,10 @@ export function AnchorFlow({
         <p className="mt-3 text-xs text-dim">
           Starting signs an authentication challenge with your unlocked session (nothing
           is submitted to the network) and saves the anchor transaction id on this device
-          before anything opens.
+          before anything opens. Pre-checks run before authentication is requested.
         </p>
       </Card>
-      {pendingList}
-    </>
+      {pendingList && <div className="mt-4">{pendingList}</div>}
+    </div>
   );
 }
