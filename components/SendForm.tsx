@@ -29,6 +29,8 @@ import {
   type FederationResolution,
 } from "../lib/stellar/federation";
 import { friendlyErrorMessage } from "../lib/errors";
+import { AddressBook } from "./AddressBook";
+import { browserContactStore, type Contact } from "../lib/contacts";
 
 /**
  * Federation lookup state for a `name*domain` destination. A resolution is
@@ -100,6 +102,25 @@ export function SendForm() {
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState(0);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [showAddressBook, setShowAddressBook] = useState(false);
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+
+  const reloadContacts = () => {
+    setContacts(browserContactStore()?.list() ?? []);
+  };
+  // Contacts live in localStorage, so first load happens after mount.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(reloadContacts, []);
+
+  // Picking a contact fills the full address. The nickname is a label
+  // only; review still shows the whole destination for checking.
+  const pickContact = (contact: Contact) => {
+    setSelectedContact(contact);
+    setDestination(contact.address);
+    setDestinationEpoch((epoch) => epoch + 1);
+    setFieldErrors((errs) => ({ ...errs, destination: "" }));
+  };
 
   const assetOptions = useMemo(
     () =>
@@ -367,6 +388,7 @@ export function SendForm() {
 
   const reset = () => {
     setDestination("");
+    setSelectedContact(null);
     federationRequest.current += 1;
     setLookup(null);
     setAmount("");
@@ -420,6 +442,13 @@ export function SendForm() {
                   <span className="font-sans text-dim">
                     resolved via {resolution.domain}
                   </span>
+                </>
+              ) : selectedContact &&
+                selectedContact.address === destination.trim() ? (
+                <>
+                  <span className="font-sans text-sm">{selectedContact.nickname}</span>
+                  <br />
+                  {destination.trim()}
                 </>
               ) : (
                 destination.trim()
@@ -484,13 +513,56 @@ export function SendForm() {
           label="Destination address"
           placeholder="G… or name*domain"
           value={destination}
+          list="nyx-contact-addresses"
           onChange={(e) => {
             setDestination(e.target.value);
             setDestinationEpoch((epoch) => epoch + 1);
+            if (selectedContact && e.target.value.trim() !== selectedContact.address) {
+              setSelectedContact(null);
+            }
           }}
           error={fieldErrors.destination}
-          hint="A G… account address, or a federated name*domain address."
+          hint="A G… account address, a federated name*domain address, or a saved contact."
         />
+        <datalist id="nyx-contact-addresses">
+          {contacts.map((c) => (
+            <option key={c.id} value={c.address} label={c.nickname} />
+          ))}
+        </datalist>
+        <div className="flex flex-wrap items-center gap-2">
+          {contacts.length > 0 && (
+            <select
+              aria-label="Saved contacts"
+              value={selectedContact?.id ?? ""}
+              onChange={(e) => {
+                const contact = contacts.find((c) => c.id === e.target.value);
+                if (contact) pickContact(contact);
+              }}
+              className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
+            >
+              <option value="">Pick a saved contact</option>
+              {contacts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nickname}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button
+            variant="secondary"
+            onClick={() => setShowAddressBook((open) => !open)}
+          >
+            {showAddressBook ? "Close address book" : "Address book"}
+          </Button>
+          {selectedContact && selectedContact.address === destination.trim() && (
+            <span className="text-sm text-dim">
+              Saved as {selectedContact.nickname}. Check the full address above.
+            </span>
+          )}
+        </div>
+        {showAddressBook && (
+          <AddressBook onSelect={pickContact} onChanged={reloadContacts} />
+        )}
         {federation.status === "resolving" && (
           <p className="text-sm text-dim" role="status">
             Looking up {federation.address}…

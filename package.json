@@ -2,7 +2,7 @@
   "name": "nyx-wallet",
   "version": "0.1.0",
   "private": true,
-  "description": "Nyx \u2014 a soft, clean Stellar wallet for sending and receiving assets on testnet, built for what comes next.",
+  "description": "Nyx — a soft, clean Stellar wallet for sending and receiving assets on testnet, built for what comes next.",
   "license": "MIT",
   "engines": {
     "node": ">=22.12.0"
@@ -39,6 +39,7 @@
     "eslint-config-next": "16.4.3",
     "eslint-config-prettier": "10.1.8",
     "husky": "9.1.7",
+    "jsdom": "26.1.0",
     "lint-staged": "15.5.2",
     "postcss": "8.5.31",
     "prettier": "3.9.10",
