@@ -6,9 +6,14 @@ import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
-import { explorerTxUrl } from "../lib/stellar/config";
+import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
+import {
+  mergeTrackedIntoHistory,
+  retireReconciledTransactions,
+} from "../lib/stellar/tx-tracker";
 import { friendlyErrorMessage } from "../lib/errors";
+import { useTxTracker } from "./useTxTracker";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -17,6 +22,7 @@ import { friendlyErrorMessage } from "../lib/errors";
  */
 export function HistoryList() {
   const { publicKey, status, friendlyError } = useWallet();
+  const { entries: tracked, refresh: refreshTracked } = useTxTracker();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,6 +40,13 @@ export function HistoryList() {
         if (id !== requestId.current) return; // stale response
         setEntries((prev) => (after ? [...prev, ...page.entries] : page.entries));
         setCursor(page.nextCursor);
+        // Reconcile: a finalized tracked payment that history now contains
+        // retires its tracker entry so it is shown once, from history.
+        const retired = retireReconciledTransactions(
+          page.entries.map((entry) => entry.hash),
+          { network: stellarConfig.name, account: publicKey }
+        );
+        if (retired.length > 0) refreshTracked();
       } catch (e) {
         if (id !== requestId.current) return;
         console.error(friendlyErrorMessage(e));
@@ -42,7 +55,7 @@ export function HistoryList() {
         if (id === requestId.current) setLoading(false);
       }
     },
-    [publicKey, friendlyError]
+    [publicKey, friendlyError, refreshTracked]
   );
 
   useEffect(() => {
@@ -56,15 +69,19 @@ export function HistoryList() {
 
   if (!publicKey) return null;
 
+  // Show a finalized tracked payment immediately, even if history lags, and
+  // never twice: rows already in history win (matched by hash).
+  const shownEntries = mergeTrackedIntoHistory(entries, tracked, publicKey);
+
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
       {error && <p className="mb-3 text-sm text-danger">{error}</p>}
-      {entries.length === 0 && !loading && !error ? (
+      {shownEntries.length === 0 && !loading && !error ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
       ) : (
         <ul className="divide-y divide-blush-200">
-          {entries.map((entry) => (
+          {shownEntries.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p

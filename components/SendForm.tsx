@@ -18,7 +18,9 @@ import {
   isValidMemo,
   isAmountWithinBalance,
   subtractAmounts,
+  toStroops,
 } from "../lib/stellar/validation";
+import { recordSubmittedTransaction } from "../lib/stellar/tx-tracker";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
 import {
@@ -683,6 +685,21 @@ export function SendForm() {
       const hash = await signAndSubmit(tx);
       clearSendDraft();
       setDraftNotice(null);
+      // Record the public hash and payment intent so the tracker can follow it
+      // across reloads; never stores XDR, keys, or session data.
+      try {
+        recordSubmittedTransaction({
+          hash,
+          network: stellarConfig.name,
+          account: publicKey,
+          destination: resolution ? resolution.accountId : destination.trim(),
+          assetCode: asset.assetCode,
+          assetIssuer: asset.assetIssuer,
+          amountStroops: toStroops(amount.trim()).toString(),
+        });
+      } catch {
+        // Tracking is best-effort and must never fail a submitted payment.
+      }
       setTxHash(hash);
       dispatchPhase({ type: "SUBMIT_SUCCEEDED" });
       // Rate-limited balance refresh (never faster than 10s).
