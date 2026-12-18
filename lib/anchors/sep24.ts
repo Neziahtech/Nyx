@@ -54,6 +54,12 @@ export interface AnchorConfig extends Sep10AnchorConfig {
   name: string;
   /** TRANSFER_SERVER_SEP0024 base URL from the anchor's stellar.toml. */
   transferServerSep24: string;
+  /** Optional TRANSFER_SERVER (SEP-6 API flow) base URL from stellar.toml. */
+  sep6TransferServer?: string;
+  /** Optional SEP-38 QUOTE_SERVER base URL from stellar.toml. */
+  quoteServer?: string;
+  /** Off-chain asset id used for SEP-38 quotes; defaults to iso4217:USD. */
+  offChainAsset?: string;
   /** Assets this anchor is allowlisted for in Nyx. */
   assets: AnchorAsset[];
   /** Network this entry may run on; omitted means any configured network. */
@@ -530,6 +536,11 @@ export const PENDING_STORAGE_KEY = "nyx:anchors:sep24:pending:v1";
  */
 export const PENDING_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Whether an anchor-reported status is terminal (no further progress). */
+export function isTerminalAnchorStatus(status?: string): boolean {
+  return TERMINAL_STATUSES.has(status ?? "");
+}
+
 /** SEP-24 statuses after which a session will not progress further. */
 const TERMINAL_STATUSES = new Set([
   "completed",
@@ -564,6 +575,8 @@ export interface PendingAnchorRecord {
   createdAt: string;
   /** "pending" until a verified callback/return marks it "returned". */
   state: "pending" | "returned";
+  /** Which anchor protocol created the record; omitted means SEP-24. */
+  protocol?: "sep24" | "sep6";
   /** Anchor-reported status from the callback, as safe text. */
   status?: string;
   /**
@@ -599,6 +612,7 @@ function isPendingRecord(raw: unknown): raw is PendingAnchorRecord {
     typeof r.createdAt === "string" &&
     !Number.isNaN(Date.parse(r.createdAt)) &&
     (r.state === "pending" || r.state === "returned") &&
+    (r.protocol === undefined || r.protocol === "sep24" || r.protocol === "sep6") &&
     (r.status === undefined || typeof r.status === "string") &&
     (r.interactiveUrl === undefined || typeof r.interactiveUrl === "string")
   );
