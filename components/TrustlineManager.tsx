@@ -69,7 +69,7 @@ export function TrustlineManager() {
         assetIssuer: issuer,
       });
       const hash = await signAndSubmit(tx);
-      recordTrustlineTx(hash, "trustline-add", code, issuer);
+      recordTrustlineTx(hash, publicKey, "trustline-add", code, issuer);
       setResultHash(hash);
       setResult(`Trustline added. Tx: ${hash.slice(0, 16)}…`);
       setCode("");
@@ -97,7 +97,7 @@ export function TrustlineManager() {
         balance: issued.find((b) => b.assetIssuer === assetIssuer)?.total ?? "0",
       });
       const hash = await signAndSubmit(tx);
-      recordTrustlineTx(hash, "trustline-remove", assetCode, assetIssuer);
+      recordTrustlineTx(hash, publicKey, "trustline-remove", assetCode, assetIssuer);
       setResultHash(hash);
       setResult(`Trustline removed. Tx: ${hash.slice(0, 16)}…`);
       setConfirmRemove(null);
@@ -226,12 +226,14 @@ export function TrustlineManager() {
 /** Record a submitted trustline transaction for status tracking (#74). */
 function recordTrustlineTx(
   hash: string,
+  account: string,
   type: "trustline-add" | "trustline-remove",
   assetCode: string,
   counterparty: string
 ): void {
   trackSubmittedTransaction({
     hash,
+    account,
     submittedAt: Date.now(),
     type,
     assetCode,

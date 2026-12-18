@@ -315,6 +315,12 @@ component rendering). Manual pass:
 - [ ] Auth entry for another account, expired/near-expiry auth, write
       footprint on a held asset contract, and a fee above threshold each
       show a plain-language warning with technical detail.
+- [ ] Mixed transaction (invocation + classic operations, e.g. a payment
+      or account merge): every non-Soroban operation is decoded and listed
+      under "Other operations in this transaction" with a mixed-transaction
+      warning; an operation type Nyx cannot decode blocks review entirely.
+- [ ] Auth entry with delegate signers: delegates (including nested) are
+      listed by address with a danger warning.
 
 ## 19. Submitted-transaction status tracking (issue #74)
 
@@ -329,6 +335,13 @@ stop, history reconciliation). Manual pass on testnet:
 - [ ] Force a failure (e.g. recipient without trustline) → failed state
       with a plain-language reason, not endless pending.
 - [ ] Lock while pending → polling stops; only hash-level status remains.
+      Unlock → polling resumes and resolves (poll registry regression:
+      entries changes/re-renders must neither kill nor duplicate a poll).
+- [ ] Tracked submissions belong to the submitting account: another
+      wallet on the same browser sees none of them, and logout erases
+      `nyx.tx-status.v1` entirely.
+- [ ] A failed tracked transaction shows a failed badge in history, never
+      "confirmed".
 - [ ] Nothing ever auto-resubmits: a failed/unknown transaction requires a
       fresh, user-confirmed send.
 
@@ -360,7 +373,14 @@ Manual pass:
 
 Automated coverage is `tests/lock-invariants.test.ts` over the pure
 decision table in `lib/wallet/gate.ts` (mocked fetch counters, no real
-timers/network; failure messages name route + invariant). The matrix was
+timers/network; failure messages name route + invariant),
+`tests/wallet-provider.test.ts` rendering the real `WalletProvider` +
+`WalletGate` with mocked session/Horizon (nothing sensitive before
+unlock, refresh refuses to fetch while locked, logout erases tracked
+submissions), and `e2e/lock-invariants.spec.ts` driving the real
+provider/gate in a browser (every protected route redirects while
+locked with zero Horizon account fetches; back button after lock does
+not resurrect the dashboard). The matrix was
 verified to catch a deliberately broken gate (locked renders protected
 routes) in a scratch check: 17 tests failed, then passed again after
 reverting. New routes must extend this table and `ROUTE_MATRIX`.

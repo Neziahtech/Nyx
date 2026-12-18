@@ -10,6 +10,7 @@ import { useWallet } from "./WalletProvider";
 import { stellarConfig } from "../lib/stellar/config";
 import {
   inspectSorobanTransaction,
+  type InspectedDelegate,
   type InspectedInvocation,
   type SorobanInspection,
 } from "../lib/soroban/inspect";
@@ -161,6 +162,28 @@ export function SorobanTxPreview({
             )}
           </Section>
 
+          {inspection.otherOperations.length > 0 && (
+            <Section
+              title={`Other operations in this transaction (${inspection.otherOperations.length})`}
+              defaultOpen
+            >
+              <p className="text-sm text-dim">
+                Signing executes these together with the contract call — they are part of
+                what you would approve.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {inspection.otherOperations.map((op) => (
+                  <li key={op.index} className="text-sm text-ink">
+                    <Badge tone="danger">{op.type}</Badge> <span>{op.summary}</span>
+                    {op.sourceAccount && (
+                      <Detail label="Operation source" value={op.sourceAccount} mono />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
           <Section title={`Authorisations (${inspection.authEntries.length})`}>
             {inspection.authEntries.length === 0 ? (
               <p className="text-sm text-dim">
@@ -188,6 +211,14 @@ export function SorobanTxPreview({
                             : ""
                         }`}
                       />
+                    )}
+                    {entry.delegates.length > 0 && (
+                      <div className="mt-1">
+                        <p className="text-sm font-medium text-danger">
+                          Delegate authorisers
+                        </p>
+                        <DelegateTree delegates={entry.delegates} depth={0} />
+                      </div>
                     )}
                     <InvocationTree invocation={entry.rootInvocation} depth={0} />
                   </li>
@@ -326,6 +357,33 @@ function InvocationTree({
       )}
       {invocation.subInvocations.map((sub, i) => (
         <InvocationTree key={i} invocation={sub} depth={depth + 1} />
+      ))}
+    </div>
+  );
+}
+
+function DelegateTree({
+  delegates,
+  depth,
+}: {
+  delegates: InspectedDelegate[];
+  depth: number;
+}) {
+  return (
+    <div style={{ marginLeft: depth * 16 }}>
+      {delegates.map((delegate, i) => (
+        <div key={i} className="mt-1">
+          <p className="break-all text-xs text-dim">
+            {"→ delegate "}
+            <span className="font-mono text-ink">{delegate.address}</span>
+          </p>
+          {delegate.truncated && (
+            <p className="text-xs text-danger">
+              Deeper nested delegates are not shown (depth bound reached).
+            </p>
+          )}
+          <DelegateTree delegates={delegate.nestedDelegates} depth={depth + 1} />
+        </div>
       ))}
     </div>
   );

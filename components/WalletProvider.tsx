@@ -31,6 +31,7 @@ import {
   subscribeSession,
 } from "../lib/wallet/session";
 import { logoutWallet, walletStored } from "../lib/wallet/wallet";
+import { clearTrackedTransactions } from "../lib/history/tx-status";
 import { friendlyErrorMessage } from "../lib/errors";
 
 /**
@@ -185,6 +186,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     logoutWallet();
+    // Tracked submissions are account-linked; logout erases them (#74).
+    clearTrackedTransactions();
     setWalletStatus("none");
     setPublicKey(null);
     clearAccountState();

@@ -7,11 +7,12 @@ import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import {
   TX_STATUS_STORAGE_KEY,
+  TrackedTxPollRegistry,
   fetchTxStatusFromHorizon,
   loadTrackedTransactions,
-  pollTrackedTransaction,
   reconcileWithHistory,
   saveTrackedTransactions,
+  trackedForAccount,
   updateTrackedTransaction,
   type TrackedTransaction,
 } from "../lib/history/tx-status";
@@ -27,23 +28,31 @@ import {
 export function useTrackedTransactions(
   history: { hash: string; successful: boolean }[] = []
 ): TrackedTransaction[] {
-  const { walletStatus } = useWallet();
+  const { walletStatus, publicKey } = useWallet();
   const [entries, setEntries] = useState<TrackedTransaction[]>([]);
-  const polling = useRef<Set<string>>(new Set());
+  // One registry for the hook's lifetime. Entries changes re-call start(),
+  // which is a no-op for hashes already polling — the poll is never killed
+  // by an effect cleanup (the #74 polling death race).
+  const registry = useRef<TrackedTxPollRegistry | null>(null);
+  if (registry.current === null) registry.current = new TrackedTxPollRegistry();
   const historyKey = history.map((h) => `${h.hash}:${h.successful}`).join(",");
 
   const reload = useCallback(() => {
     setEntries((prev) => {
-      const loaded = loadTrackedTransactions();
+      // Only this account's submissions are shown or polled (#74 review).
+      const loaded = trackedForAccount(loadTrackedTransactions(), publicKey);
       const reconciled = reconcileWithHistory(loaded, history);
       if (JSON.stringify(reconciled) !== JSON.stringify(loaded)) {
-        saveTrackedTransactions(reconciled);
+        // Persist reconciled statuses without dropping other accounts'
+        // entries that share the storage key.
+        const others = loadTrackedTransactions().filter((e) => e.account !== publicKey);
+        saveTrackedTransactions([...reconciled, ...others]);
       }
       return JSON.stringify(reconciled) === JSON.stringify(prev) ? prev : reconciled;
     });
     // historyKey captures history contents without a new array identity loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyKey]);
+  }, [historyKey, publicKey]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage (external system)
@@ -55,24 +64,40 @@ export function useTrackedTransactions(
     return () => window.removeEventListener("storage", onStorage);
   }, [reload]);
 
+  // Lock, logout, or account switch ends every poll; the next unlock /
+  // account re-starts polling for its still-pending entries below. This
+  // effect is declared before the start effect so a same-commit account
+  // switch stops the old account's polls before starting the new one's.
   useEffect(() => {
-    if (walletStatus !== "unlocked") return;
-    let stopped = false;
+    if (walletStatus !== "unlocked") registry.current?.stopAll();
+    // Cleanup runs when status or account changes (incl. unlocked account
+    // switch and unmount): the previous account's polls never carry over.
+    return () => registry.current?.stopAll();
+  }, [walletStatus, publicKey]);
+
+  useEffect(() => {
+    if (walletStatus !== "unlocked" || !publicKey) return;
     for (const entry of entries) {
-      if (entry.status !== "pending" || polling.current.has(entry.hash)) continue;
-      polling.current.add(entry.hash);
-      void pollTrackedTransaction(entry, fetchTxStatusFromHorizon, {
-        shouldStop: () => stopped,
+      // Entries state may lag an account switch by one render; never poll
+      // another account's submissions.
+      if (entry.account !== publicKey) continue;
+      registry.current?.start(entry, fetchTxStatusFromHorizon, {
         onUpdate: (updated) => {
           updateTrackedTransaction(updated);
-          if (!stopped) reload();
+          reload();
         },
-      }).finally(() => polling.current.delete(entry.hash));
+      });
     }
-    return () => {
-      stopped = true;
-    };
-  }, [entries, walletStatus, reload]);
+    // Deliberately no cleanup stopping polls: entries changing must not
+    // kill a running poll. Lock/unmount/account-switch stop via the
+    // effects above/below.
+  }, [entries, walletStatus, publicKey, reload]);
+
+  // Unmount only.
+  useEffect(() => {
+    const reg = registry.current;
+    return () => reg?.stopAll();
+  }, []);
 
   return entries;
 }

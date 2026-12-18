@@ -354,6 +354,7 @@ export function SendForm() {
       // tracking never resubmits anything (issue #74).
       trackSubmittedTransaction({
         hash,
+        account: publicKey,
         submittedAt: Date.now(),
         type: "payment",
         amount: amount.trim(),

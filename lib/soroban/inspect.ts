@@ -68,6 +68,13 @@ export interface InspectedInvocation {
   truncated: boolean;
 }
 
+export interface InspectedDelegate {
+  address: string;
+  nestedDelegates: InspectedDelegate[];
+  /** True when deeper nested delegates were cut off at the depth bound. */
+  truncated: boolean;
+}
+
 export interface InspectedAuthEntry {
   kind: "source-account" | "address";
   /** Who authorises; the source account for source-account credentials. */
@@ -80,6 +87,17 @@ export interface InspectedAuthEntry {
   estimatedExpiryAt?: string;
   rootInvocation: InspectedInvocation;
   explanation: string;
+  /** Delegate signers attached to address credentials (may be empty). */
+  delegates: InspectedDelegate[];
+}
+
+export interface InspectedOtherOperation {
+  /** Position in the transaction's operation list (0-based). */
+  index: number;
+  type: string;
+  /** Operation source account, when it differs/is set explicitly. */
+  sourceAccount?: string;
+  summary: string;
 }
 
 export interface InspectedFootprintEntry extends FootprintEntry {
@@ -110,7 +128,9 @@ export type InspectionWarningCode =
   | "write-footprint-user-asset"
   | "fee-above-threshold"
   | "unknown-host-function"
-  | "auth-invocation-truncated";
+  | "auth-invocation-truncated"
+  | "mixed-operations"
+  | "auth-delegates";
 
 export interface InspectionWarning {
   code: InspectionWarningCode;
@@ -127,6 +147,8 @@ export interface SorobanInspection {
   sourceAccount?: string;
   feeBumpSourceAccount?: string;
   call?: InspectedCall;
+  /** Non-invocation operations in a mixed transaction, fully decoded. */
+  otherOperations: InspectedOtherOperation[];
   authEntries: InspectedAuthEntry[];
   footprint: InspectedFootprintEntry[];
   fees?: InspectedFees;
@@ -137,6 +159,7 @@ function cannotReview(reason: string): SorobanInspection {
   return {
     canReview: false,
     cannotReviewReason: reason,
+    otherOperations: [],
     authEntries: [],
     footprint: [],
     warnings: [],
@@ -197,6 +220,219 @@ function invocationTruncated(invocation: InspectedInvocation): boolean {
 
 function shortAddress(address: string): string {
   return address.length > 14 ? `${address.slice(0, 8)}…${address.slice(-4)}` : address;
+}
+
+function decodeDelegates(
+  delegates: xdr.SorobanDelegateSignature[],
+  depth: number
+): InspectedDelegate[] {
+  return delegates.map((delegate) => {
+    const address = Address.fromScAddress(delegate.address).toString();
+    if (depth >= MAX_AUTH_INVOCATION_DEPTH) {
+      return {
+        address,
+        nestedDelegates: [],
+        truncated: delegate.nestedDelegates.length > 0,
+      };
+    }
+    return {
+      address,
+      nestedDelegates: decodeDelegates(delegate.nestedDelegates, depth + 1),
+      truncated: false,
+    };
+  });
+}
+
+function delegatesTruncated(delegates: InspectedDelegate[]): boolean {
+  return delegates.some((d) => d.truncated || delegatesTruncated(d.nestedDelegates));
+}
+
+function flattenDelegateAddresses(delegates: InspectedDelegate[]): string[] {
+  return delegates.flatMap((d) => [
+    d.address,
+    ...flattenDelegateAddresses(d.nestedDelegates),
+  ]);
+}
+
+/** Human label for an XDR asset (classic, trustline, or pool share). */
+function describeAsset(asset: unknown): string {
+  const a = asset as {
+    type?: string;
+    value?: {
+      assetCode?: unknown;
+      issuer?: { toString(): string };
+      assetA?: unknown;
+      assetB?: unknown;
+    };
+  };
+  if (!a || typeof a !== "object") return "(unknown asset)";
+  if (a.type === "assetTypeNative") return "XLM";
+  if (a.type === "assetTypePoolShare") {
+    return `liquidity-pool shares (${describeAsset(a.value?.assetA)} / ${describeAsset(a.value?.assetB)})`;
+  }
+  const code = a.value?.assetCode;
+  const codeText =
+    typeof code === "string"
+      ? code
+      : code && typeof code === "object" && "toString" in code
+        ? String(code).replace(/\0+$/g, "")
+        : "?";
+  const issuer = a.value?.issuer?.toString();
+  return issuer ? `${codeText} (issuer ${shortAddress(issuer)})` : codeText;
+}
+
+function amountLabel(stroops: unknown): string {
+  try {
+    return stroopsToAmount(BigInt(String(stroops)));
+  } catch {
+    return String(stroops);
+  }
+}
+
+function accountLabel(value: unknown): string {
+  if (typeof value === "string") return shortAddress(value);
+  const muxed = value as xdr.MuxedAccount | undefined;
+  if (muxed && typeof muxed === "object" && "type" in muxed) {
+    const decoded = decodeMuxedAccount(muxed);
+    if (decoded) return shortAddress(decoded);
+  }
+  return shortAddress(String(value));
+}
+
+/**
+ * Decode one non-invocation operation in a mixed transaction (issue #69
+ * review): every classic/Soroban-maintenance operation gets a plain summary,
+ * and anything unrecognised returns null so the caller can refuse review
+ * instead of silently ignoring an operation the signer would execute.
+ */
+function decodeOtherOperation(
+  op: xdr.Operation,
+  index: number
+): InspectedOtherOperation | null {
+  const type = op.body.type as string;
+  const v = (op.body as unknown as { value?: Record<string, unknown> }).value ?? {};
+  const sourceAccount = op.sourceAccount
+    ? decodeMuxedAccount(op.sourceAccount)
+    : undefined;
+  const base = { index, type, sourceAccount };
+  switch (type) {
+    case "createAccount":
+      return {
+        ...base,
+        summary: `Create account ${accountLabel(v.destination)} with ${amountLabel(v.startingBalance)} XLM`,
+      };
+    case "payment":
+      return {
+        ...base,
+        summary: `Pay ${amountLabel(v.amount)} ${describeAsset(v.asset)} to ${accountLabel(v.destination)}`,
+      };
+    case "pathPaymentStrictReceive":
+      return {
+        ...base,
+        summary: `Path payment: receive ${amountLabel(v.destAmount)} ${describeAsset(v.destAsset)} at ${accountLabel(v.destination)}, sending at most ${amountLabel(v.sendMax)} ${describeAsset(v.sendAsset)}`,
+      };
+    case "pathPaymentStrictSend":
+      return {
+        ...base,
+        summary: `Path payment: send ${amountLabel(v.sendAmount)} ${describeAsset(v.sendAsset)} to ${accountLabel(v.destination)}, receiving at least ${amountLabel(v.destMin)} ${describeAsset(v.destAsset)}`,
+      };
+    case "manageSellOffer":
+    case "manageBuyOffer":
+    case "createPassiveSellOffer": {
+      const verb =
+        type === "createPassiveSellOffer"
+          ? "Create passive sell offer"
+          : v.offerId && String(v.offerId) !== "0"
+            ? `Update/delete offer ${String(v.offerId)}`
+            : type === "manageSellOffer"
+              ? "Create sell offer"
+              : "Create buy offer";
+      return {
+        ...base,
+        summary: `${verb}: ${amountLabel(v.amount)} ${describeAsset(v.selling)} for ${describeAsset(v.buying)} at price ${String((v.price as { n?: unknown })?.n ?? "?")}/${String((v.price as { d?: unknown })?.d ?? "?")}`,
+      };
+    }
+    case "setOptions": {
+      const fields = Object.entries(v)
+        .filter(([, value]) => value !== undefined && value !== null)
+        .map(([key]) => key);
+      return {
+        ...base,
+        summary: `Change account options (${fields.length ? fields.join(", ") : "no fields set"}) — can change signers, thresholds, and home domain`,
+      };
+    }
+    case "changeTrust":
+      return {
+        ...base,
+        summary: `Set trustline for ${describeAsset(v.line)} to limit ${amountLabel(v.limit)}`,
+      };
+    case "allowTrust":
+      return {
+        ...base,
+        summary: `${v.authorize ? "Authorise" : "Deauthorise"} trustline of ${accountLabel(v.trustor)} for asset ${String(v.asset)}`,
+      };
+    case "accountMerge":
+      return {
+        ...base,
+        summary: `Merge this account into ${accountLabel(v.destination)} — all XLM moves and the account is deleted`,
+      };
+    case "inflation":
+      return { ...base, summary: "Run inflation (legacy operation)" };
+    case "manageData":
+      return {
+        ...base,
+        summary: `${v.dataValue ? "Set" : "Delete"} account data entry “${String(v.dataName)}”`,
+      };
+    case "bumpSequence":
+      return { ...base, summary: `Bump sequence number to ${String(v.bumpTo)}` };
+    case "createClaimableBalance":
+      return {
+        ...base,
+        summary: `Create claimable balance of ${amountLabel(v.amount)} ${describeAsset(v.asset)} for ${(v.claimants as unknown[] | undefined)?.length ?? 0} claimant(s)`,
+      };
+    case "claimClaimableBalance":
+      return { ...base, summary: "Claim a claimable balance" };
+    case "beginSponsoringFutureReserves":
+      return {
+        ...base,
+        summary: `Begin sponsoring future reserves for ${accountLabel(v.sponsoredId)}`,
+      };
+    case "endSponsoringFutureReserves":
+      return { ...base, summary: "End sponsoring future reserves" };
+    case "revokeSponsorship":
+      return { ...base, summary: "Revoke a sponsorship" };
+    case "clawback":
+      return {
+        ...base,
+        summary: `Claw back ${amountLabel(v.amount)} ${describeAsset(v.asset)} from ${accountLabel(v.from)}`,
+      };
+    case "clawbackClaimableBalance":
+      return { ...base, summary: "Claw back a claimable balance" };
+    case "setTrustLineFlags":
+      return {
+        ...base,
+        summary: `Set trustline flags for ${accountLabel(v.trustor)} / ${describeAsset(v.asset)} (clear ${String(v.clearFlags)}, set ${String(v.setFlags)})`,
+      };
+    case "liquidityPoolDeposit":
+      return {
+        ...base,
+        summary: `Deposit into a liquidity pool (max ${amountLabel(v.maxAmountA)} / ${amountLabel(v.maxAmountB)})`,
+      };
+    case "liquidityPoolWithdraw":
+      return {
+        ...base,
+        summary: `Withdraw ${amountLabel(v.amount)} pool shares from a liquidity pool`,
+      };
+    case "extendFootprintTtl":
+      return {
+        ...base,
+        summary: `Extend Soroban footprint TTL by ${String(v.extendTo)} ledgers`,
+      };
+    case "restoreFootprint":
+      return { ...base, summary: "Restore archived Soroban footprint entries" };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -273,7 +509,37 @@ export function inspectSorobanTransaction(
     };
   }
 
+  // Mixed transactions (issue #69 review): non-Soroban operations execute
+  // alongside the invocation, so each one is decoded and shown — and an
+  // operation type Nyx cannot decode blocks review entirely rather than
+  // being silently ignored.
+  const otherOperations: InspectedOtherOperation[] = [];
+  for (const [index, op] of tx.operations.entries()) {
+    if (op.body.type === "invokeHostFunction") continue;
+    const decoded = decodeOtherOperation(op, index);
+    if (!decoded) {
+      return {
+        ...cannotReview(
+          `This transaction also contains a “${op.body.type}” operation Nyx cannot decode. Signing would execute it alongside the Soroban call, so Nyx will not partially review this transaction.`
+        ),
+        sourceAccount,
+        feeBumpSourceAccount,
+      };
+    }
+    otherOperations.push(decoded);
+  }
+
   const warnings: InspectionWarning[] = [];
+  if (otherOperations.length > 0) {
+    warnings.push({
+      code: "mixed-operations",
+      severity: "warning",
+      title: "Mixed transaction",
+      detail: `This transaction also executes ${otherOperations.length} non-Soroban operation(s) alongside the contract call: ${otherOperations
+        .map((op) => op.summary)
+        .join("; ")}. Signing approves all of them together.`,
+    });
+  }
   const opBody = invokeOps[0].body;
   if (opBody.type !== "invokeHostFunction") {
     return cannotReview("The invocation operation could not be decoded.");
@@ -356,6 +622,7 @@ export function inspectSorobanTransaction(
       sourceAccount,
       feeBumpSourceAccount,
       call,
+      otherOperations,
       authEntries: [],
       footprint: [],
       warnings,
@@ -468,11 +735,16 @@ export function inspectSorobanTransaction(
           kind: "source-account",
           authorizer: sourceAccount ?? "(transaction source)",
           rootInvocation,
+          delegates: [],
           explanation: `Covered by the transaction source account, so no separate authorisation signature is needed for ${callLabel}.`,
         });
         continue;
       }
 
+      const delegates =
+        entry.credentials.type === "sorobanCredentialsAddressWithDelegates"
+          ? decodeDelegates(entry.credentials.value.delegates, 0)
+          : [];
       const credentials =
         entry.credentials.type === "sorobanCredentialsAddressWithDelegates"
           ? entry.credentials.value.addressCredentials
@@ -499,9 +771,27 @@ export function inspectSorobanTransaction(
         ledgersUntilExpiry,
         estimatedExpiryAt,
         rootInvocation,
+        delegates,
         explanation: `${shortAddress(authorizer)} must authorise ${callLabel} (nonce ${credentials.nonce.toString()}, signature expires at ledger ${expiryLedger}).`,
       });
 
+      if (delegates.length > 0) {
+        const delegateAddresses = flattenDelegateAddresses(delegates);
+        warnings.push({
+          code: "auth-delegates",
+          severity: "danger",
+          title: "Delegate authorisers attached",
+          detail: `This authorisation also names delegate signer(s) ${delegateAddresses
+            .map(shortAddress)
+            .join(
+              ", "
+            )} who can authorise ${callLabel} on behalf of ${shortAddress(authorizer)}.${
+            delegatesTruncated(delegates)
+              ? " Deeper nested delegates are not shown (depth bound reached) — review the raw XDR."
+              : ""
+          } Only sign if you recognise and trust every delegate.`,
+        });
+      }
       if (signer && authorizer !== signer) {
         warnings.push({
           code: "auth-different-account",
@@ -534,6 +824,7 @@ export function inspectSorobanTransaction(
       sourceAccount,
       feeBumpSourceAccount,
       call,
+      otherOperations,
       footprint,
       fees,
       warnings,
@@ -548,6 +839,7 @@ export function inspectSorobanTransaction(
     sourceAccount,
     feeBumpSourceAccount,
     call,
+    otherOperations,
     authEntries,
     footprint,
     fees,

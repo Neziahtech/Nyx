@@ -51,6 +51,13 @@ test("create wallet: backup gate, password rules, encrypted storage", async ({
   await expect(continueButton).toBeEnabled();
   await continueButton.click();
 
+  // Guided backup verification (issue #29) sits between backup and
+  // password; skipping is explicit and recorded as unverified.
+  await expect(page.getByRole("heading", { name: "Verify your backup" })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Skip for now (backup stays unverified)" })
+    .click();
+
   await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
   const createButton = page.getByRole("button", { name: "Create wallet" });
 

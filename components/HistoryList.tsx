@@ -10,6 +10,7 @@ import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import { friendlyErrorMessage } from "../lib/errors";
 import { TxStatusList, useTrackedTransactions } from "./TxStatusPanel";
+import { trackedHistoryBadge } from "../lib/history/tx-status";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -25,7 +26,7 @@ export function HistoryList() {
   const requestId = useRef(0);
   // Tracked submissions reconcile against loaded history rows (issue #74).
   const tracked = useTrackedTransactions(entries);
-  const trackedHashes = new Set(tracked.map((t) => t.hash));
+  const trackedByHash = new Map(tracked.map((t) => [t.hash, t]));
 
   const load = useCallback(
     async (after?: string) => {
@@ -73,7 +74,7 @@ export function HistoryList() {
             <li
               key={entry.id}
               className={`flex items-center justify-between gap-3 py-3 ${
-                trackedHashes.has(entry.hash) ? "rounded-xl bg-blush-50 px-2" : ""
+                trackedByHash.has(entry.hash) ? "rounded-xl bg-blush-50 px-2" : ""
               }`}
             >
               <div className="min-w-0">
@@ -95,9 +96,13 @@ export function HistoryList() {
                 <span className="text-xs text-dim">
                   {new Date(entry.createdAt).toLocaleString()}
                 </span>
-                {trackedHashes.has(entry.hash) && (
-                  <Badge tone="success">tracked · confirmed in history</Badge>
-                )}
+                {(() => {
+                  const badge = trackedHistoryBadge(
+                    entry.successful,
+                    trackedByHash.get(entry.hash)?.status
+                  );
+                  return badge ? <Badge tone={badge.tone}>{badge.label}</Badge> : null;
+                })()}
                 {!entry.successful ? (
                   <Badge tone="danger">failed</Badge>
                 ) : (

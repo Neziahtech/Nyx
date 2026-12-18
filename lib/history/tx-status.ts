@@ -36,6 +36,12 @@ export type TrackedTxType = "payment" | "trustline-add" | "trustline-remove";
 
 export interface TrackedTransaction {
   hash: string;
+  /**
+   * Account that submitted it. Entries are only shown/polled for that
+   * account and are cleared on logout (issue #74 review), so one wallet
+   * never sees another's submission history on a shared browser.
+   */
+  account?: string;
   /** Epoch milliseconds when Nyx submitted it. */
   submittedAt: number;
   type: TrackedTxType;
@@ -69,6 +75,7 @@ function isTracked(value: unknown): value is TrackedTransaction {
   if (typeof value !== "object" || value === null) return false;
   const t = value as Record<string, unknown>;
   return (
+    (t.account === undefined || typeof t.account === "string") &&
     typeof t.hash === "string" &&
     /^[0-9a-f]{64}$/i.test(t.hash) &&
     typeof t.submittedAt === "number" &&
@@ -165,6 +172,26 @@ export function updateTrackedTransaction(
     entry.hash === updated.hash ? updated : entry
   );
   return saveTrackedTransactions(entries, storage, now);
+}
+
+/** Only the given account's tracked submissions (untied legacy entries excluded). */
+export function trackedForAccount(
+  entries: TrackedTransaction[],
+  account: string | null | undefined
+): TrackedTransaction[] {
+  if (!account) return [];
+  return entries.filter((entry) => entry.account === account);
+}
+
+/** Erase all tracked submissions (logout: nothing account-linked remains). */
+export function clearTrackedTransactions(
+  storage: TxStatusStorage | null = defaultStorage()
+): void {
+  try {
+    storage?.removeItem(TX_STATUS_STORAGE_KEY);
+  } catch {
+    // Storage blocked: nothing readable was stored through it either.
+  }
 }
 
 const RESULT_CODE_MESSAGES: Record<string, string> = {
@@ -372,4 +399,67 @@ export function reconcileWithHistory(
           resolvedAt: now,
         };
   });
+}
+
+/**
+ * Owns in-flight polls, one per hash (issue #74 review — polling death
+ * race). The previous hook stopped the running poll in its effect cleanup
+ * on every entries change while the hash stayed registered as "polling",
+ * so the replacement effect skipped it and, once the stopped poll unwound
+ * and unregistered, nothing ever restarted it: pending forever.
+ *
+ * Here `start` is idempotent — re-renders/entries changes that call it
+ * again neither stop nor duplicate the running poll. Polling ends only on
+ * a terminal state, `stopAll` (lock, logout, account switch, unmount), or
+ * the caller's `shouldStop`. After `stopAll`, a later `start` (unlock /
+ * remount) polls again from the still-pending entry.
+ */
+export class TrackedTxPollRegistry {
+  private active = new Map<string, { stopped: boolean }>();
+
+  isPolling(hash: string): boolean {
+    return this.active.has(hash);
+  }
+
+  /** Start polling unless already polling this hash. Returns true if started. */
+  start(
+    entry: TrackedTransaction,
+    fetchStatus: TxStatusFetcher,
+    options: PollOptions = {}
+  ): boolean {
+    if (entry.status !== "pending" || this.active.has(entry.hash)) return false;
+    const token = { stopped: false };
+    this.active.set(entry.hash, token);
+    void pollTrackedTransaction(entry, fetchStatus, {
+      ...options,
+      shouldStop: () => token.stopped || (options.shouldStop?.() ?? false),
+    }).finally(() => {
+      // Only unregister our own token: a stopAll+restart may already have
+      // registered a newer poll for the same hash.
+      if (this.active.get(entry.hash) === token) this.active.delete(entry.hash);
+    });
+    return true;
+  }
+
+  /** Stop every in-flight poll and forget them, so a later start re-polls. */
+  stopAll(): void {
+    for (const token of this.active.values()) token.stopped = true;
+    this.active.clear();
+  }
+}
+
+/**
+ * Badge for a history row that matches a tracked submission (#74 review):
+ * a failed transaction must never carry a "confirmed" badge, whichever of
+ * history or the tracker reported the failure first.
+ */
+export function trackedHistoryBadge(
+  historySuccessful: boolean,
+  trackedStatus: TrackedTxStatus | undefined
+): { tone: "success" | "danger"; label: string } | null {
+  if (trackedStatus === undefined) return null;
+  if (historySuccessful && trackedStatus !== "failed") {
+    return { tone: "success", label: "tracked · confirmed in history" };
+  }
+  return { tone: "danger", label: "tracked · failed in history" };
 }

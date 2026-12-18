@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { TxStatusList } from "../components/TxStatusPanel";
 import {
   MAX_TRACKED_TRANSACTIONS,
+  TX_STATUS_STORAGE_KEY,
+  TrackedTxPollRegistry,
+  clearTrackedTransactions,
+  trackedForAccount,
+  trackedHistoryBadge,
   describeResultCode,
   loadTrackedTransactions,
   pollTrackedTransaction,
@@ -243,5 +248,124 @@ describe("TxStatusList component", () => {
     expect(html).toContain("unknown — check explorer");
     expect(html).toContain("do not send again while it is pending");
     expect(html).toContain(`/tx/${HASH}`);
+  });
+});
+
+describe("account tying, logout clear, badge (#74 review)", () => {
+  it("tracked entries are only visible to their own account", () => {
+    const storage = fakeStorage();
+    trackSubmittedTransaction(
+      { hash: HASH, account: "GAAA", submittedAt: 1000, type: "payment" },
+      storage
+    );
+    trackSubmittedTransaction(
+      { hash: HASH2, account: "GBBB", submittedAt: 1001, type: "payment" },
+      storage
+    );
+    const all = loadTrackedTransactions(storage, 2000);
+    expect(trackedForAccount(all, "GAAA").map((e) => e.hash)).toEqual([HASH]);
+    expect(trackedForAccount(all, "GBBB").map((e) => e.hash)).toEqual([HASH2]);
+    expect(trackedForAccount(all, null)).toEqual([]);
+    // Legacy untied entries are not shown to any account.
+    expect(trackedForAccount([pending()], "GAAA")).toEqual([]);
+  });
+
+  it("clearTrackedTransactions erases storage (logout)", () => {
+    const storage = fakeStorage();
+    trackSubmittedTransaction(
+      { hash: HASH, account: "GAAA", submittedAt: 1000, type: "payment" },
+      storage
+    );
+    expect(storage.map.has(TX_STATUS_STORAGE_KEY)).toBe(true);
+    clearTrackedTransactions(storage);
+    expect(storage.map.has(TX_STATUS_STORAGE_KEY)).toBe(false);
+    expect(loadTrackedTransactions(storage, 2000)).toEqual([]);
+  });
+
+  it("failed tracked tx never gets a confirmed badge", () => {
+    expect(trackedHistoryBadge(true, "confirmed")?.label).toContain("confirmed");
+    expect(trackedHistoryBadge(true, "pending")?.tone).toBe("success");
+    expect(trackedHistoryBadge(false, "pending")).toEqual({
+      tone: "danger",
+      label: "tracked · failed in history",
+    });
+    expect(trackedHistoryBadge(true, "failed")?.tone).toBe("danger");
+    expect(trackedHistoryBadge(false, "failed")?.label).not.toContain("confirmed");
+    expect(trackedHistoryBadge(true, undefined)).toBeNull();
+  });
+});
+
+describe("TrackedTxPollRegistry (polling death race regression)", () => {
+  it("re-starting while polling neither kills nor duplicates the poll", async () => {
+    const registry = new TrackedTxPollRegistry();
+    let resolveFetch: (read: TxStatusRead) => void = () => {};
+    const fetchStatus = vi.fn(
+      () =>
+        new Promise<TxStatusRead>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    const updates: TrackedTransaction[] = [];
+    const entry = pending({ account: "GAAA" });
+    const options = {
+      sleep: async () => {},
+      onUpdate: (e: TrackedTransaction) => updates.push(e),
+    };
+
+    expect(registry.start(entry, fetchStatus, options)).toBe(true);
+    // Entries change / re-render: the old hook killed the poll here and
+    // nothing restarted it. The registry must no-op instead.
+    expect(registry.start(entry, fetchStatus, options)).toBe(false);
+    expect(registry.start(entry, fetchStatus, options)).toBe(false);
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+    expect(registry.isPolling(HASH)).toBe(true);
+
+    resolveFetch({ state: "confirmed" });
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0].status).toBe("confirmed");
+    await vi.waitFor(() => expect(registry.isPolling(HASH)).toBe(false));
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("stopAll (lock) ends polling; a later start (unlock) re-polls", async () => {
+    const registry = new TrackedTxPollRegistry();
+    const fetchStatus = vi.fn(async (): Promise<TxStatusRead> => ({
+      state: "not-found",
+    }));
+    const entry = pending({ account: "GAAA", submittedAt: Date.now() });
+    const options = {
+      sleep: async () => {},
+      maxAttempts: 50,
+      baseDelayMs: 1,
+      pendingWindowMs: 60_000,
+    };
+    expect(registry.start(entry, fetchStatus, options)).toBe(true);
+    registry.stopAll();
+    expect(registry.isPolling(HASH)).toBe(false);
+    const callsAfterStop = fetchStatus.mock.calls.length;
+
+    const confirm = vi.fn(async (): Promise<TxStatusRead> => ({
+      state: "confirmed",
+    }));
+    const updates: TrackedTransaction[] = [];
+    expect(
+      registry.start(entry, confirm, {
+        sleep: async () => {},
+        onUpdate: (e) => updates.push(e),
+      })
+    ).toBe(true);
+    await vi.waitFor(() => expect(updates[0]?.status).toBe("confirmed"));
+    expect(callsAfterStop).toBeGreaterThan(0);
+  });
+
+  it("terminal entries never start polling", () => {
+    const registry = new TrackedTxPollRegistry();
+    const fetchStatus = vi.fn(async (): Promise<TxStatusRead> => ({
+      state: "confirmed",
+    }));
+    expect(
+      registry.start(pending({ status: "failed", resolvedAt: 1 }), fetchStatus)
+    ).toBe(false);
+    expect(fetchStatus).not.toHaveBeenCalled();
   });
 });

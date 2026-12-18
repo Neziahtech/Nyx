@@ -53,6 +53,13 @@ export async function createWalletViaUi(page: Page): Promise<string> {
   await expect(continueButton).toBeEnabled();
   await continueButton.click();
 
+  // Backup verification step (issue #29): helpers skip it explicitly —
+  // typing the secret would mean reading it, which helpers never do.
+  await expect(page.getByRole("heading", { name: "Verify your backup" })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Skip for now (backup stays unverified)" })
+    .click();
+
   await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill(TEST_PASSWORD);
   await page.getByLabel("Confirm password").fill(TEST_PASSWORD);

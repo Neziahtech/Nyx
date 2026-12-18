@@ -73,6 +73,7 @@ function authEntry(
 
 interface FixtureOptions {
   auth?: xdr.SorobanAuthorizationEntry[];
+  extraOps?: xdr.Operation[];
   readOnly?: xdr.LedgerKey[];
   readWrite?: xdr.LedgerKey[];
   resourceFee?: string;
@@ -99,6 +100,7 @@ function fixtureXdr(options: FixtureOptions = {}): string {
       auth: options.auth ?? [authEntry(SOURCE)],
     })
   );
+  for (const op of options.extraOps ?? []) builder.addOperation(op);
   if (options.withSorobanData !== false) {
     builder.setSorobanData(
       new SorobanDataBuilder()
@@ -325,5 +327,139 @@ describe("SorobanTxPreview component", () => {
     );
     expect(html).toContain("Cannot fully decode");
     expect(html).toContain("no approve action");
+  });
+});
+
+describe("mixed transactions and delegates (#69 review)", () => {
+  it("decodes classic operations alongside the invocation and warns", () => {
+    const result = inspectSorobanTransaction(
+      fixtureXdr({
+        extraOps: [
+          Operation.payment({
+            destination: OTHER,
+            asset: Asset.native(),
+            amount: "12.5",
+          }),
+          Operation.changeTrust({
+            asset: new Asset("USD", OTHER),
+            limit: "100",
+          }),
+          Operation.accountMerge({ destination: OTHER }),
+        ],
+      })
+    );
+    expect(result.canReview).toBe(true);
+    expect(result.otherOperations.map((op) => op.type)).toEqual([
+      "payment",
+      "changeTrust",
+      "accountMerge",
+    ]);
+    expect(result.otherOperations[0].summary).toContain("Pay 12.5 XLM");
+    expect(result.otherOperations[0].summary).toContain(OTHER.slice(0, 8));
+    expect(result.otherOperations[1].summary).toContain("USD");
+    expect(result.otherOperations[2].summary).toContain("Merge this account");
+    expect(result.warnings.map((w) => w.code)).toContain("mixed-operations");
+    const mixed = result.warnings.find((w) => w.code === "mixed-operations");
+    expect(mixed?.detail).toContain("Pay 12.5 XLM");
+  });
+
+  it("pure invocation has no other operations and no mixed warning", () => {
+    const result = inspectSorobanTransaction(fixtureXdr());
+    expect(result.otherOperations).toEqual([]);
+    expect(result.warnings.map((w) => w.code)).not.toContain("mixed-operations");
+  });
+
+  it("preview UI shows the other operations section", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        WalletProvider,
+        null,
+        createElement(SorobanTxPreview, {
+          initialXdr: fixtureXdr({
+            extraOps: [
+              Operation.payment({
+                destination: OTHER,
+                asset: Asset.native(),
+                amount: "3",
+              }),
+            ],
+          }),
+        })
+      )
+    );
+    expect(html).toContain("Other operations in this transaction (1)");
+    expect(html).toContain("Pay 3 XLM");
+    expect(html).toContain("Mixed transaction");
+  });
+
+  function delegateEntry(): xdr.SorobanAuthorizationEntry {
+    const delegate = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+    const nested = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 10)).publicKey();
+    return new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
+        new xdr.SorobanAddressCredentialsWithDelegates({
+          addressCredentials: new xdr.SorobanAddressCredentials({
+            address: Address.fromString(SOURCE).toScAddress(),
+            nonce: xdr.Int64.fromString("7"),
+            signatureExpirationLedger: 2000,
+            signature: xdr.ScVal.scvVoid(),
+          }),
+          delegates: [
+            new xdr.SorobanDelegateSignature({
+              address: Address.fromString(delegate).toScAddress(),
+              signature: xdr.ScVal.scvVoid(),
+              nestedDelegates: [
+                new xdr.SorobanDelegateSignature({
+                  address: Address.fromString(nested).toScAddress(),
+                  signature: xdr.ScVal.scvVoid(),
+                  nestedDelegates: [],
+                }),
+              ],
+            }),
+          ],
+        })
+      ),
+      rootInvocation: invocation(),
+    });
+  }
+
+  it("shows delegates (incl. nested) and raises a danger warning", () => {
+    const delegate = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+    const nested = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 10)).publicKey();
+    const result = inspectSorobanTransaction(fixtureXdr({ auth: [delegateEntry()] }), {
+      currentLedger: 1000,
+    });
+    expect(result.canReview).toBe(true);
+    expect(result.authEntries[0].delegates).toHaveLength(1);
+    expect(result.authEntries[0].delegates[0].address).toBe(delegate);
+    expect(result.authEntries[0].delegates[0].nestedDelegates[0].address).toBe(nested);
+    const warning = result.warnings.find((w) => w.code === "auth-delegates");
+    expect(warning?.severity).toBe("danger");
+    expect(warning?.detail).toContain(delegate.slice(0, 8));
+    expect(warning?.detail).toContain(nested.slice(0, 8));
+  });
+
+  it("preview UI lists delegate authorisers", () => {
+    const delegate = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+    const html = renderToStaticMarkup(
+      createElement(
+        WalletProvider,
+        null,
+        createElement(SorobanTxPreview, {
+          initialXdr: fixtureXdr({ auth: [delegateEntry()] }),
+          currentLedger: 1000,
+        })
+      )
+    );
+    expect(html).toContain("Delegate authorisers");
+    expect(html).toContain(delegate);
+  });
+
+  it("plain address credentials have no delegates and no delegate warning", () => {
+    const result = inspectSorobanTransaction(fixtureXdr(), {
+      currentLedger: 1000,
+    });
+    expect(result.authEntries[0].delegates).toEqual([]);
+    expect(result.warnings.map((w) => w.code)).not.toContain("auth-delegates");
   });
 });
