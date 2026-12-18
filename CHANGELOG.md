@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Live incoming-payment watcher** (`lib/stellar/watcher.ts`): read-only
+  cursor-based Horizon polling with persisted cursor, dedupe by transaction
+  hash + operation index, exact BigInt stroop totals, jittered exponential
+  backoff, hidden-tab pause, capped catch-up with a "showing latest" notice,
+  and periodic reconciliation against the authoritative account. The header
+  shows Live / Reconnecting / Offline; balances and activity update without
+  a reload. Single subscription per account+network; stopped on lock.
 - **Testnet deployment setup** (`netlify.toml`): Next.js runtime on Node 20
   with `NEXT_PUBLIC_STELLAR_NETWORK=testnet`, a commit-stamped build
   (`NEXT_PUBLIC_COMMIT_SHA`, shown in the footer and on `/status`), and PR

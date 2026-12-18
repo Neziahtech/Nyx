@@ -32,6 +32,37 @@ import {
 } from "../lib/wallet/session";
 import { logoutWallet, walletStored } from "../lib/wallet/wallet";
 import { friendlyErrorMessage } from "../lib/errors";
+import { stellarConfig } from "../lib/stellar/config";
+import {
+  createHorizonTransport,
+  createLocalStorageCursorStore,
+  eventDedupeKey,
+  WatcherRegistry,
+  type ConnectionState,
+  type WatcherEvent,
+} from "../lib/stellar/watcher";
+
+/** One shared watcher registry: route changes never multiply subscriptions. */
+const watcherRegistry = new WatcherRegistry();
+
+/** Keep the in-memory live event list bounded; older rows come from Horizon. */
+const MAX_LIVE_EVENTS = 100;
+
+function mergeLiveEvents(
+  previous: WatcherEvent[],
+  incoming: WatcherEvent[]
+): WatcherEvent[] {
+  if (incoming.length === 0) return previous;
+  const seen = new Set(previous.map(eventDedupeKey));
+  const merged = [...previous];
+  for (const event of incoming) {
+    const key = eventDedupeKey(event);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(event);
+  }
+  return merged.slice(-MAX_LIVE_EVENTS);
+}
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -56,6 +87,12 @@ interface WalletContextValue {
   fetchedAt: number | null;
   /** Plain-language, redacted error for the UI (see lib/errors.ts). */
   error: string | null;
+  /** Live watcher connection state, or null while not subscribed. */
+  watcherState: ConnectionState | null;
+  /** Visible "showing latest"/cursor-reset notice from the watcher. */
+  watcherNotice: string | null;
+  /** Newly observed payment/account events, deduped, newest last. */
+  liveEvents: WatcherEvent[];
   /** Lock the session now; the gate routes to /unlock. */
   lock: () => void;
   /** Erase the stored wallet and lock. UI must confirm the backup first. */
@@ -78,7 +115,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AccountStatus>("loading");
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [watcherState, setWatcherState] = useState<ConnectionState | null>(null);
+  const [watcherNotice, setWatcherNotice] = useState<string | null>(null);
+  const [liveEvents, setLiveEvents] = useState<WatcherEvent[]>([]);
   const keyRef = useRef<string | null>(null);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // eslint-disable-next-line react-hooks/refs -- mirror of publicKey for use inside callbacks
   keyRef.current = publicKey;
 
@@ -135,6 +176,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setReserve(null);
     setNotFunded(false);
     setError(null);
+    setWatcherState(null);
+    setWatcherNotice(null);
+    setLiveEvents([]);
+    if (refreshTimerRef.current !== null) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
     // Lock/logout (both route through here) must not leave a fetch time
     // behind for the next session to inherit as "fresh".
     setFetchedAt(null);
@@ -161,6 +209,64 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       clearAccountState();
     }
   }, [clearAccountState, readWalletStatus, refresh]);
+
+  // Live incoming-payment watcher: one subscription per account+network,
+  // paused while the tab is hidden, stopped on lock/unmount/account change.
+  useEffect(() => {
+    if (walletStatus !== "unlocked" || !publicKey) return;
+    const address = publicKey;
+    const scheduleRefresh = () => {
+      if (refreshTimerRef.current !== null) clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = setTimeout(() => {
+        refreshTimerRef.current = null;
+        if (keyRef.current === address) void refresh(address);
+      }, 300);
+    };
+    const handle = watcherRegistry.acquire({
+      address,
+      network: stellarConfig.name,
+      transport: createHorizonTransport({ horizonUrl: stellarConfig.horizonUrl }),
+      cursorStore: createLocalStorageCursorStore(),
+      callbacks: {
+        onEvents: (events) => {
+          if (keyRef.current !== address) return;
+          setLiveEvents((prev) => mergeLiveEvents(prev, events));
+          scheduleRefresh();
+        },
+        onState: (state) => {
+          if (keyRef.current === address) setWatcherState(state);
+        },
+        onNotice: (notice) => {
+          if (keyRef.current === address) setWatcherNotice(notice?.message ?? null);
+        },
+        onReconcile: () => {
+          if (keyRef.current === address) scheduleRefresh();
+        },
+      },
+    });
+    const onVisibility = () => {
+      handle.setPaused(typeof document !== "undefined" && document.hidden);
+    };
+    const onOnline = () => {
+      if (keyRef.current === address) void handle.watcher.pollNow();
+    };
+    if (typeof document !== "undefined") {
+      if (document.hidden) handle.setPaused(true);
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    if (typeof window !== "undefined") window.addEventListener("online", onOnline);
+    return () => {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      if (typeof window !== "undefined") window.removeEventListener("online", onOnline);
+      if (refreshTimerRef.current !== null) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+      handle.release();
+    };
+  }, [walletStatus, publicKey, refresh]);
 
   // Initial read + subscriptions. Key material never passes through here;
   // only the public address and lock state do.
@@ -205,6 +311,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       fetchedAt,
       error,
+      watcherState,
+      watcherNotice,
+      liveEvents,
       lock,
       logout,
       refresh,
@@ -221,6 +330,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       fetchedAt,
       error,
+      watcherState,
+      watcherNotice,
+      liveEvents,
       lock,
       logout,
       refresh,

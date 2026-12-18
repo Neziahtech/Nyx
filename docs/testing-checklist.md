@@ -309,3 +309,43 @@ go; asset search must only ever call the configured Horizon `/assets`.
 - [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
+
+## 18. Live incoming-payment watcher (issue #42)
+
+Automated coverage is `tests/watcher.test.ts` (fake transport: dedupe,
+backoff schedule/jitter, cursor resume, reconcile, cursor-expired fallback,
+catch-up cap, pause/resume, teardown, singleton registry, Horizon transport
+normalization). Run the manual steps below on testnet with two funded
+throwaway accounts (account A in Nyx, account B as sender).
+
+- [ ] Unlock account A on the dashboard. The header shows **Live** (green
+      token badge) beside the network badge.
+- [ ] From account B, send XLM to account A while watching. Within a few
+      seconds the balance updates and the incoming row appears at the top of
+      Activity with no page reload — exactly once.
+- [ ] Send a rapid burst of payments from B (e.g. 5–10 in a row). Every
+      payment appears once in Activity, the balance matches Horizon, and no
+      duplicate rows appear.
+- [ ] With DevTools → Network set to offline mid-watch, the header shows
+      **Reconnecting** or **Offline** (design tokens, not color alone — text
+      is present). Restore the network: it returns to **Live** and catches
+      up with no missed or duplicated payments.
+- [ ] Lock the wallet. No header watcher requests continue in DevTools
+      (document/operation polls stop), and after unlocking no stale account
+      data from the locked period is shown.
+- [ ] Hide the tab (switch away) for a minute, then return. No polls run
+      while hidden; on return the badge catches up and missed payments heal.
+- [ ] Simulate a long sleep beyond the catch-up cap (or wait for more than
+      50 operations while away): the balance shows the latest authoritative
+      state and the balance area shows **"Showing latest — more than 50
+      updates happened while away."** with no partial replay.
+- [ ] Force an invalid cursor in localStorage
+      (`nyx.watcher.cursor.v1:testnet:<G…>` → `1`) and reload: the watcher
+      falls back visibly ("update cursor expired") and reconciles to the
+      authoritative balance.
+- [ ] Confirm a trustline change from another account/profile triggers a
+      balance refresh (not only payments), and account merge is ignored by
+      the UI without crashing.
+- [ ] Navigate between Dashboard, Send, Receive, Trustlines, and back:
+      DevTools shows only one watcher operation-poll loop per account+network
+      (no multiplied subscriptions).

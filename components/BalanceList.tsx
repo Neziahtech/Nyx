@@ -25,8 +25,16 @@ const MAX_CONFIRM_POLLS = 6;
  * explained so users know why spendable is lower than total.
  */
 export function BalanceList() {
-  const { balances, reserve, notFunded, publicKey, status, refresh, walletStatus } =
-    useWallet();
+  const {
+    balances,
+    reserve,
+    notFunded,
+    publicKey,
+    status,
+    refresh,
+    walletStatus,
+    watcherNotice,
+  } = useWallet();
   const [funding, setFunding] = useState<FundingState>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const aliveRef = useRef(true);
@@ -105,6 +113,11 @@ export function BalanceList() {
     return (
       <Card>
         <CardTitle>Balance</CardTitle>
+        {watcherNotice && (
+          <p className="mb-2 text-xs text-dim" role="status">
+            {watcherNotice}
+          </p>
+        )}
         <p className="text-sm text-dim">
           This account doesn&apos;t exist on the {stellarConfig.name} network yet. Stellar
           accounts must hold a small starting balance before they can receive anything.
@@ -146,6 +159,11 @@ export function BalanceList() {
         <CardTitle>Balance</CardTitle>
         {status === "loading" && <span className="text-xs text-dim">Refreshing…</span>}
       </div>
+      {watcherNotice && (
+        <p className="mb-2 text-xs text-dim" role="status">
+          {watcherNotice}
+        </p>
+      )}
       {balances.length === 0 && status !== "loading" ? (
         <p className="text-sm text-dim">No assets yet.</p>
       ) : (

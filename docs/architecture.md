@@ -27,6 +27,7 @@ lives in `app/` and `components/` and holds no business logic.
 │   config.ts     network/env selection              │
 │   client.ts     Horizon server + request policy    │
 │   account.ts    load account, balances, reserves   │
+│   watcher.ts    live cursor watcher + reconcile     │
 │   payments.ts   send-tx building, history paging   │
 │   trustlines.ts changeTrust building               │
 │   streampay.ts  read-only StreamPay stream viewer  │

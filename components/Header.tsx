@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
+import { Badge } from "./ui/Badge";
 import { Dialog } from "./ui/Dialog";
 import { stellarConfig } from "../lib/stellar/config";
 
@@ -28,7 +29,7 @@ const TABS = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { publicKey, walletStatus, lock, logout } = useWallet();
+  const { publicKey, walletStatus, watcherState, lock, logout } = useWallet();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [lastWalletStatus, setLastWalletStatus] = useState(walletStatus);
@@ -83,6 +84,25 @@ export function Header() {
           )}
         </div>
         <div className="flex items-center gap-3">
+          {publicKey && watcherState && (
+            <span role="status" aria-live="polite" title="Live payment updates">
+              <Badge
+                tone={
+                  watcherState === "live"
+                    ? "success"
+                    : watcherState === "offline"
+                      ? "danger"
+                      : "neutral"
+                }
+              >
+                {watcherState === "live"
+                  ? "Live"
+                  : watcherState === "reconnecting"
+                    ? "Reconnecting"
+                    : "Offline"}
+              </Badge>
+            </span>
+          )}
           <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600">
             {stellarConfig.name}
           </span>

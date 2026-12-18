@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
@@ -16,7 +16,7 @@ import { friendlyErrorMessage } from "../lib/errors";
  * and sent rows the deep neutral, so debits never read as errors.
  */
 export function HistoryList() {
-  const { publicKey, status, friendlyError } = useWallet();
+  const { publicKey, status, friendlyError, liveEvents } = useWallet();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,17 +54,50 @@ export function HistoryList() {
     }
   }, [publicKey, load]);
 
+  // Merge watcher events with the fetched pages. Watcher events keep the
+  // list live without a reload; dedupe by id/paging token so a reconciled
+  // fetch and a streamed event never show twice.
+  const liveEntries = useMemo<HistoryEntry[]>(() => {
+    if (!publicKey) return [];
+    return liveEvents
+      .filter((e) => e.kind === "payment" && e.from && e.to && e.successful)
+      .map((e) => {
+        const from = e.from as string;
+        const to = e.to as string;
+        return {
+          id: e.pagingToken || e.id,
+          hash: e.txHash,
+          direction: from === publicKey ? "sent" : "received",
+          assetCode: e.assetCode ?? "native",
+          assetIssuer: e.assetIssuer,
+          amount: e.amount ?? "0",
+          counterparty: from === publicKey ? to : from,
+          createdAt: e.createdAt,
+          memo: e.memo,
+          successful: e.successful,
+        } satisfies HistoryEntry;
+      });
+  }, [liveEvents, publicKey]);
+
+  const merged = useMemo(() => {
+    const seen = new Set(entries.map((entry) => entry.id));
+    const extra = liveEntries.filter((entry) => !seen.has(entry.id));
+    return [...extra, ...entries].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [entries, liveEntries]);
+
   if (!publicKey) return null;
 
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
       {error && <p className="mb-3 text-sm text-danger">{error}</p>}
-      {entries.length === 0 && !loading && !error ? (
+      {merged.length === 0 && !loading && !error ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
       ) : (
         <ul className="divide-y divide-blush-200">
-          {entries.map((entry) => (
+          {merged.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p
@@ -113,7 +146,7 @@ export function HistoryList() {
           </Button>
         </div>
       )}
-      {loading && entries.length === 0 && (
+      {loading && merged.length === 0 && (
         <p className="mt-2 text-center text-xs text-dim">Loading activity…</p>
       )}
     </Card>
