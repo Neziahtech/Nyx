@@ -330,8 +330,17 @@ export async function fetchHistoryPage(
         if (txRecord.memo && txRecord.memo !== "none") {
           memoByHash.set(hash, txRecord.memo);
         }
-        const resultCode = (txRecord as { result_code?: unknown }).result_code;
-        const fee = (txRecord as { fee_charged?: unknown }).fee_charged;
+        // Horizon transaction records expose result_codes.transaction rather
+        // than a top-level result_code. Keep a legacy top-level fallback for
+        // compatible Horizon proxies and fixtures.
+        const transaction = txRecord as {
+          result_codes?: { transaction?: unknown };
+          result_code?: unknown;
+          fee_charged?: unknown;
+        };
+        const resultCode =
+          transaction.result_codes?.transaction ?? transaction.result_code;
+        const fee = transaction.fee_charged;
         resultByHash.set(hash, {
           code: typeof resultCode === "string" ? resultCode : undefined,
           fee: typeof fee === "string" ? fee : undefined,
