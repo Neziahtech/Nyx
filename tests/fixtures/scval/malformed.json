@@ -1,0 +1,81 @@
+[
+  {
+    "name": "truncated empty",
+    "kind": "decode",
+    "xdrHex": ""
+  },
+  {
+    "name": "truncated type tag",
+    "kind": "decode",
+    "xdrHex": "000000"
+  },
+  {
+    "name": "truncated string length",
+    "kind": "decode",
+    "xdrHex": "0000000e00"
+  },
+  {
+    "name": "truncated string bytes",
+    "kind": "decode",
+    "xdrHex": "0000000e00000002686900"
+  },
+  {
+    "name": "truncated u128 body",
+    "kind": "decode",
+    "xdrHex": "00000009000000000000000000000000"
+  },
+  {
+    "name": "wrong type tag unknown",
+    "kind": "decode",
+    "xdrHex": "00000063"
+  },
+  {
+    "name": "wrong type tag bad bool discriminant",
+    "kind": "decode",
+    "xdrHex": "0000000000000002"
+  },
+  {
+    "name": "wrong type tag address type",
+    "kind": "decode",
+    "xdrHex": "0000001200000063"
+  },
+  {
+    "name": "oversized string length",
+    "kind": "decode",
+    "xdrHex": "0000000e7fffffff"
+  },
+  {
+    "name": "oversized vec length",
+    "kind": "decode",
+    "xdrHex": "00000010000000017fffffff"
+  },
+  {
+    "name": "trailing bytes",
+    "kind": "decode",
+    "xdrHex": "0000000e000000026869000000"
+  },
+  {
+    "name": "invalid utf8 string",
+    "kind": "format",
+    "xdrHex": "0000000e00000002fffe0000",
+    "expectedError": "invalid-utf8"
+  },
+  {
+    "name": "invalid utf8 symbol",
+    "kind": "format",
+    "xdrHex": "0000000f00000002fffe0000",
+    "expectedError": "invalid-utf8"
+  },
+  {
+    "name": "duplicate map keys",
+    "kind": "format",
+    "xdrHex": "0000001100000001000000020000000f000000016100000000000003000000010000000f00000001610000000000000300000002",
+    "expectedError": "duplicate-map-key"
+  },
+  {
+    "name": "muxed account address",
+    "kind": "format",
+    "xdrHex": "000000120000000200000000000000010202020202020202020202020202020202020202020202020202020202020202",
+    "expectedError": "muxed-address"
+  }
+]
