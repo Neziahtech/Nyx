@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
@@ -29,8 +29,8 @@ import {
   type FederationResolution,
 } from "../lib/stellar/federation";
 import { friendlyErrorMessage } from "../lib/errors";
-import { AddressBook } from "./AddressBook";
-import { browserContactStore, type Contact } from "../lib/contacts";
+import { isQrScannerSupported } from "../lib/qr/scanner";
+import { QrScannerModal } from "./QrScannerModal";
 
 /**
  * Federation lookup state for a `name*domain` destination. A resolution is
@@ -62,6 +62,7 @@ type FederationLookup =
 
 /** Pause after typing before a federation lookup fires. */
 const FEDERATION_DEBOUNCE_MS = 600;
+const NOOP_SUBSCRIBE = () => () => {};
 
 /**
  * Send flow: form -> validation -> review (with fee estimate) -> in-memory
@@ -102,25 +103,13 @@ export function SendForm() {
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState(0);
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [showAddressBook, setShowAddressBook] = useState(false);
-  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
-
-  const reloadContacts = () => {
-    setContacts(browserContactStore()?.list() ?? []);
-  };
-  // Contacts live in localStorage, so first load happens after mount.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(reloadContacts, []);
-
-  // Picking a contact fills the full address. The nickname is a label
-  // only; review still shows the whole destination for checking.
-  const pickContact = (contact: Contact) => {
-    setSelectedContact(contact);
-    setDestination(contact.address);
-    setDestinationEpoch((epoch) => epoch + 1);
-    setFieldErrors((errs) => ({ ...errs, destination: "" }));
-  };
+  const scannerSupported = useSyncExternalStore<boolean | null>(
+    NOOP_SUBSCRIBE,
+    () => isQrScannerSupported(),
+    () => null
+  );
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerMessage, setScannerMessage] = useState<string | null>(null);
 
   const assetOptions = useMemo(
     () =>
@@ -397,6 +386,8 @@ export function SendForm() {
     setFieldErrors({});
     setTxHash(null);
     setError(null);
+    setScannerOpen(false);
+    setScannerMessage(null);
     setStage("form");
   };
 
@@ -524,44 +515,31 @@ export function SendForm() {
           error={fieldErrors.destination}
           hint="A G… account address, a federated name*domain address, or a saved contact."
         />
-        <datalist id="nyx-contact-addresses">
-          {contacts.map((c) => (
-            <option key={c.id} value={c.address} label={c.nickname} />
-          ))}
-        </datalist>
-        <div className="flex flex-wrap items-center gap-2">
-          {contacts.length > 0 && (
-            <select
-              aria-label="Saved contacts"
-              value={selectedContact?.id ?? ""}
-              onChange={(e) => {
-                const contact = contacts.find((c) => c.id === e.target.value);
-                if (contact) pickContact(contact);
+        {scannerSupported === true && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setScannerMessage(null);
+                setScannerOpen(true);
               }}
-              className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
+              aria-label="Scan QR code for destination address"
             >
-              <option value="">Pick a saved contact</option>
-              {contacts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nickname}
-                </option>
-              ))}
-            </select>
-          )}
-          <Button
-            variant="secondary"
-            onClick={() => setShowAddressBook((open) => !open)}
-          >
-            {showAddressBook ? "Close address book" : "Address book"}
-          </Button>
-          {selectedContact && selectedContact.address === destination.trim() && (
-            <span className="text-sm text-dim">
-              Saved as {selectedContact.nickname}. Check the full address above.
-            </span>
-          )}
-        </div>
-        {showAddressBook && (
-          <AddressBook onSelect={pickContact} onChanged={reloadContacts} />
+              Scan QR
+            </Button>
+            {scannerMessage && (
+              <p role="alert" className="text-xs text-danger">
+                {scannerMessage}
+              </p>
+            )}
+          </div>
+        )}
+        {scannerSupported === false && (
+          <p className="text-xs text-dim" role="status">
+            QR camera scan is not supported in this browser — paste the destination
+            address above.
+          </p>
         )}
         {federation.status === "resolving" && (
           <p className="text-sm text-dim" role="status">
@@ -668,6 +646,24 @@ export function SendForm() {
           </Button>
         </div>
       </div>
+      {scannerOpen && (
+        <QrScannerModal
+          onDetected={(address) => {
+            setDestination(address);
+            setDestinationEpoch((epoch) => epoch + 1);
+            setFieldErrors((prev) => {
+              if (!prev.destination) return prev;
+              const next = { ...prev };
+              delete next.destination;
+              return next;
+            });
+            setScannerMessage(null);
+            setScannerOpen(false);
+          }}
+          onClose={() => setScannerOpen(false)}
+          onCameraError={(message) => setScannerMessage(message)}
+        />
+      )}
     </Card>
   );
 }
