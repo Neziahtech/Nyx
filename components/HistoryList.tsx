@@ -6,6 +6,7 @@ import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
+import { useConnectivity } from "./ConnectivityProvider";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import {
@@ -22,12 +23,20 @@ import { useTxTracker } from "./useTxTracker";
  */
 export function HistoryList() {
   const { publicKey, status, friendlyError } = useWallet();
+  const { snapshot, checkNow } = useConnectivity();
   const { entries: tracked, refresh: refreshTracked } = useTxTracker();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const requestId = useRef(0);
+  const staleLabel = loadedAt
+    ? `Activity shown was last loaded at ${new Date(loadedAt).toLocaleTimeString()}.`
+    : "Activity may be out of date.";
+  const connectivityBlocked =
+    snapshot.state === "offline" ||
+    (snapshot.state === "degraded" && snapshot.reason !== "slow");
 
   const load = useCallback(
     async (after?: string) => {
@@ -40,6 +49,7 @@ export function HistoryList() {
         if (id !== requestId.current) return; // stale response
         setEntries((prev) => (after ? [...prev, ...page.entries] : page.entries));
         setCursor(page.nextCursor);
+        setLoadedAt(Date.now());
         // Reconcile: a finalized tracked payment that history now contains
         // retires its tracker entry so it is shown once, from history.
         const retired = retireReconciledTransactions(
@@ -76,8 +86,37 @@ export function HistoryList() {
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
-      {error && <p className="mb-3 text-sm text-danger">{error}</p>}
-      {shownEntries.length === 0 && !loading && !error ? (
+      {(error || connectivityBlocked) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-3 rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
+        >
+          <p>
+            {error
+              ? `Could not load activity. ${staleLabel}`
+              : `You are offline or Stellar is unreachable. ${staleLabel}`}
+          </p>
+          <div className="mt-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (snapshot.state !== "online") checkNow();
+                void load();
+              }}
+              disabled={loading}
+            >
+              {loading ? "Retrying…" : "Retry"}
+            </Button>
+          </div>
+        </div>
+      )}
+      {!error && !connectivityBlocked && snapshot.state === "degraded" && (
+        <p role="status" aria-live="polite" className="mb-3 text-sm text-dim">
+          Your connection to Stellar is slow. Activity may take longer to load.
+        </p>
+      )}
+      {shownEntries.length === 0 && !loading && !error && !connectivityBlocked ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
       ) : (
         <ul className="divide-y divide-blush-200">
