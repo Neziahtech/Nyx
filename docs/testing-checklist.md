@@ -335,6 +335,53 @@ go; asset search must only ever call the configured Horizon `/assets`.
       untrusted asset or an unfunded/merged destination blocks **Review payment**
       with an inline explanation.
 
+## 21. Anchor flow shell, recovery, and accessibility (issue #61)
+
+Automated coverage is `tests/anchors-flow.test.tsx` (neutral registry and
+capabilities, pre-checks, announcement throttle, SEP-38 indicative quotes,
+SEP-6 API client, and component tests for the SEP-24 journey, SEP-6 path,
+reload recovery, duplicate-start guard, anchor-down recovery, validation
+error summary, and account switch). Fixtures use generic example domains; no
+partner is named. The manual pass below needs a keyboard and a narrow
+viewport (DevTools device toolbar).
+
+- [ ] **/anchors** shows the step indicator (`1. Details & quote` … `4. Track
+status`), a **Testnet preview** badge on testnet, and a neutral anchor
+      list with capabilities (SEP-24 / SEP-6 / SEP-38 draft) and no ranking.
+- [ ] Withdraw/deposit with an issued asset and no trustline → a plain-language
+      trustline blocker with an **Add a trustline →** link appears **before**
+      any authentication request; Start is disabled. Low spendable XLM shows
+      the reserve blocker with a **Receive XLM →** link.
+- [ ] Enter an amount and choose **Get indicative quote** → the panel is
+      labelled **Indicative quote (SEP-38 draft)** with sell/buy amounts,
+      price, and expiry; a quote failure shows a safe message and still lets
+      you continue.
+- [ ] Start a SEP-24 deposit → step moves to "You are leaving Nyx" with the
+      anchor transaction id. **Back** returns to details; the pending record
+      is still listed and Start is blocked by the duplicate-start guard
+      (Resume / Check status / Dismiss still work).
+- [ ] Reload the page at any step → pending transactions appear under
+      **Anchor sessions on this device** with Resume, Check status, and
+      Dismiss; a record started with a different account shows a notice and
+      its Resume/Check status buttons are disabled.
+- [ ] With an anchor configured for SEP-6, choose **API (SEP-6)** and start →
+      the transfer id is saved and shown; **Check status** updates it and a
+      terminal status marks it returned and scrubs any stored URL.
+- [ ] Block the anchor's transfer endpoint, then start from details → the
+      error is shown, the flow returns to details with no record created, and
+      retrying recovers.
+- [ ] Enter an invalid amount (`0`, 8 decimals) and a 29-byte memo → error
+      summary at the top lists both messages as links to the fields, receives
+      focus, and Enter on a link moves to that field.
+- [ ] Keyboard only: Tab through anchor choice, direction, asset, protocol,
+      amount, quote, memo, Start; focus moves to the step heading on each
+      stage change; stage and status changes are announced via a polite
+      live region and repeated status checks are throttled; works at 360px
+      width with no horizontal scroll.
+- [ ] Switch account mid-flow (log out/unlock another key in another tab) →
+      the flow resets to step 1 and pending transactions stay tied to the
+      original account.
+
 ## 20. Connectivity and degraded-network UX (issue #80)
 
 Automated coverage is `tests/connectivity.test.ts` (probe classification,
