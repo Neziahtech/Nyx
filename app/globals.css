@@ -14,3 +14,11 @@ body {
 * {
   @apply border-blush-200;
 }
+
+/* Bottom navigation (issue #144): keep tap targets clear of the home
+   indicator on devices with a bottom safe-area inset. */
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  nav[aria-label="Quick navigation"] {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
