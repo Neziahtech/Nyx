@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
 import { stellarConfig } from "../lib/stellar/config";
 
 const TABS = [
@@ -14,6 +15,8 @@ const TABS = [
   { href: "/receive", label: "Receive" },
   { href: "/streams", label: "Streams" },
   { href: "/trustlines", label: "Trustlines" },
+  { href: "/market", label: "Market" },
+  { href: "/swap", label: "Swap quotes" },
   { href: "/contracts", label: "Contracts" },
   { href: "/anchors", label: "Anchors" },
 ];
@@ -30,13 +33,29 @@ export function Header() {
   const { publicKey, walletStatus, lock, logout } = useWallet();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [lastWalletStatus, setLastWalletStatus] = useState(walletStatus);
+
+  // Auto-lock must fully close and reset the dialog, not just hide it.
+  // Otherwise unlocking would reopen it with the box already ticked.
+  if (walletStatus !== lastWalletStatus) {
+    setLastWalletStatus(walletStatus);
+    if (walletStatus !== "unlocked") {
+      setConfirmOpen(false);
+      setAcknowledged(false);
+    }
+  }
 
   const isCreate = pathname === "/create" || pathname === "/unlock";
 
-  const doLogout = () => {
-    logout();
+  const closeConfirm = useCallback(() => {
     setConfirmOpen(false);
     setAcknowledged(false);
+  }, []);
+
+  const doLogout = () => {
+    if (!acknowledged) return;
+    logout();
+    closeConfirm();
     router.replace("/create");
   };
 
@@ -77,7 +96,13 @@ export function Header() {
               <Button variant="ghost" onClick={lock}>
                 Lock
               </Button>
-              <Button variant="ghost" onClick={() => setConfirmOpen(true)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setAcknowledged(false);
+                  setConfirmOpen(true);
+                }}
+              >
                 Log out
               </Button>
             </div>
@@ -102,49 +127,55 @@ export function Header() {
         </nav>
       )}
 
-      {confirmOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 px-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Log out of Nyx"
-        >
-          <div className="w-full max-w-md rounded-xl border border-blush-200 bg-white p-5 shadow-card">
-            <h2 className="text-base font-semibold text-ink">Log out of Nyx?</h2>
-            <p className="mt-2 text-sm text-ink">
-              This deletes the encrypted wallet from this browser. Without your secret
-              key, the account and any funds on it are gone forever — there is no password
-              recovery in a self-custody wallet.
-            </p>
-            <p className="mt-2 text-sm font-medium text-danger">
-              Back up your secret key first if you have not already.
-            </p>
-            <label className="mt-4 flex items-start gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(e) => setAcknowledged(e.target.checked)}
-                className="mt-0.5 accent-blush-500"
-              />
-              I have saved my secret key somewhere safe.
-            </label>
-            <div className="mt-5 flex justify-end gap-3">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setConfirmOpen(false);
-                  setAcknowledged(false);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button variant="danger" disabled={!acknowledged} onClick={doLogout}>
-                Delete wallet and log out
-              </Button>
-            </div>
-          </div>
+      <Dialog
+        open={confirmOpen && walletStatus === "unlocked"}
+        onClose={closeConfirm}
+        labelledBy="logout-dialog-title"
+        describedBy="logout-dialog-summary"
+      >
+        <h2 id="logout-dialog-title" className="text-base font-semibold text-ink">
+          Log out and delete this wallet?
+        </h2>
+        <div id="logout-dialog-summary" className="mt-2 space-y-2 text-sm text-ink">
+          <p>
+            Account{" "}
+            <span className="font-mono text-xs">
+              {publicKey ? `${publicKey.slice(0, 6)}\u2026${publicKey.slice(-6)}` : ""}
+            </span>
+          </p>
+          <p>
+            Log out deletes the encrypted wallet stored in this browser. Your funds stay
+            on-chain, but only your secret-key backup can restore access to them. There is
+            no password recovery.
+          </p>
+          <p>
+            Lock is different: it keeps the stored wallet in this browser and only clears
+            the key from memory, so your password can unlock it again.
+          </p>
+          <p className="font-medium text-danger">
+            If you do not have the secret key saved somewhere safe, cancel now and back it
+            up first.
+          </p>
         </div>
-      )}
+        <label className="mt-4 flex items-start gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={acknowledged}
+            onChange={(e) => setAcknowledged(e.target.checked)}
+            className="mt-0.5 accent-blush-500"
+          />
+          I understand this deletes the wallet from this browser, and I have my secret-key
+          backup saved somewhere safe.
+        </label>
+        <div className="mt-5 flex justify-end gap-3">
+          <Button variant="secondary" onClick={closeConfirm}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={!acknowledged} onClick={doLogout}>
+            Delete wallet and log out
+          </Button>
+        </div>
+      </Dialog>
     </header>
   );
 }
