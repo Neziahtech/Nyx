@@ -220,3 +220,35 @@ Gaps found during this baseline execution:
 3. `format:check` is not a CI gate and currently fails on `main`; a separate
    formatting PR should fix the 7 files, or the maintainer decides to add it
    to CI.
+
+### Smoke test run: local production build of `fix/history-empty-account` at `c04103f` (2026-12-18)
+
+Build: local production build of branch `fix/history-empty-account`. The UI
+run exercised the runtime from fix commit `a682350`; commit `c04103f` adds
+only the 404 unit test, so the app code under test is unchanged.
+
+Environment: Windows 11, Node 22.12.0, local production build
+(`npm run build && npm start` on `http://127.0.0.1`), testnet config, Chromium.
+Throwaway account `GBPWVB…EEIB75` (Friendbot-funded). A second funded
+account was not available, so Send, Receive, and Trustline end-to-end flows
+were not exercised; negative validation and form rendering were checked.
+Deploy-preview and production verification (sections 4–5) were not executed:
+no preview or published URL was available, and only a maintainer can create
+and inspect deploys.
+
+| Flow                                   | Result           | Notes                                                                                                                                    |
+| -------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Create wallet (backup gate + password) | Pass             | Backup checkbox gates Continue; weak-password hint shows.                                                                                |
+| Import existing secret key             | Pass             | Re-imported the saved key with a new password; same address.                                                                             |
+| Unlock / lock                          | Pass             | Lock routes to `/unlock`; correct password restores the session.                                                                         |
+| Friendbot funding                      | Pass             | Account funded to 10,000 XLM; spendable 9,999 XLM after reserve.                                                                         |
+| Balance dashboard                      | Pass             | Reserve breakdown and Indicative value card render; valuation testnet-only.                                                              |
+| Activity (no payments)                 | Pass (after fix) | Previously showed "Could not reach the Stellar network" on a 404; now shows "No transactions yet". Fixed in `fix/history-empty-account`. |
+| Receive page                           | Not exercised    | Session locked during navigation; needs re-run while unlocked.                                                                           |
+| Send (validation)                      | Not exercised    | No second funded account available.                                                                                                      |
+| Trustlines                             | Not exercised    | No second account; page renders.                                                                                                         |
+| Status page                            | Pass             | Network testnet, build `local`, "Check Horizon" succeeds.                                                                                |
+| Console CSP violations                 | Pass             | None observed on `/`, `/create`, `/unlock`, `/status`.                                                                                   |
+
+Gaps found: history 404 handling (fixed), and a second funded account is
+needed to complete Send/Receive/Trustline end-to-end verification.
