@@ -5,10 +5,10 @@ import { stellarConfig } from "../lib/stellar/config";
 import { pollSorobanHealth, type RpcHealthResult } from "../lib/stellar/health";
 
 const LABELS: Record<RpcHealthResult["status"], string> = {
-  healthy: "RPC healthy", lagging: "RPC lagging", unreachable: "RPC unreachable", "wrong-network": "Wrong network",
+  healthy: "RPC healthy", lagging: "RPC lagging", unreachable: "RPC unreachable", "wrong-network": "Wrong network", unknown: "Freshness unknown",
 };
 const TONES: Record<RpcHealthResult["status"], string> = {
-  healthy: "bg-green-50 text-green-700", lagging: "bg-amber-50 text-amber-700", unreachable: "bg-red-50 text-red-700", "wrong-network": "bg-red-100 text-red-800",
+  healthy: "bg-green-50 text-green-700", lagging: "bg-amber-50 text-amber-700", unreachable: "bg-red-50 text-red-700", "wrong-network": "bg-red-100 text-red-800", unknown: "bg-amber-50 text-amber-700",
 };
 export function RpcHealthBadge() {
   const [result, setResult] = useState<RpcHealthResult>({ status: "unreachable", checkedAt: null, error: "Not checked yet" });
