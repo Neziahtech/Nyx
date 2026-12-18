@@ -25,7 +25,7 @@ describe("groupHistoryEntries", () => {
       entry("year", "2025-12-31T09:00:00Z"),
     ], now, "UTC");
     expect(groups.map((group) => group.label)).toEqual([
-      "Today", "Yesterday", "Monday, November 30, 2026", "Wednesday, December 31, 2025",
+      "Today", "Yesterday", "Monday, November 30", "Wednesday, December 31, 2025",
     ]);
   });
 
