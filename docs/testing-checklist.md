@@ -309,3 +309,30 @@ go; asset search must only ever call the configured Horizon `/assets`.
 - [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
+
+## 19. Portfolio valuation display (issue #47)
+
+Automated coverage is `tests/valuation.test.ts` (rational/exponent price
+parsing, zero/negative rejection, half-up rounding boundaries, tiny/large
+balances, sum-of-rounded-rows total, partial totals, staleness, visibility
+and rate-limit refresh policy, network switch, Horizon orderbook fixtures).
+The manual pass below is the rendered UI against live testnet Horizon.
+
+- [ ] Funded dashboard shows an **Indicative value** card below Balance, with
+      the "Testnet DEX prices only — thin markets can be manipulated" caveat,
+      Horizon orderbook source, and an "as of" time.
+- [ ] XLM row shows its exact balance rounded to 7 decimals in XLM and the
+      total equals the visible rows summed (no stray cent difference).
+- [ ] An issued asset with no DEX orderbook against XLM shows **Unpriced**
+      (not 0), is listed under "Excluded (no trustworthy price)", and the
+      total is labelled **Partial total**.
+- [ ] An issued asset with an orderbook quote shows a value; compare it
+      against the Horizon `/order_book` mid-price in DevTools to confirm the
+      displayed figure follows the source (indicative only).
+- [ ] Block the Horizon host in DevTools, wait for a refresh: the last value
+      is kept with a **Stale** badge and error text, never shown as live.
+- [ ] Hide the tab for a couple of minutes: no `/order_book` polls run while
+      hidden; returning refreshes subject to the 30s rate limit.
+- [ ] Switch network (`NEXT_PUBLIC_STELLAR_NETWORK=mainnet`, rebuild): the
+      valuation card says mainnet pricing has not been reviewed and shows no
+      stale testnet prices. Switch back: testnet prices reload fresh.

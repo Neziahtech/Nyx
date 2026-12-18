@@ -8,6 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Portfolio valuation display** (`lib/stellar/valuation.ts`, balance area):
+  exact BigInt rational conversion of balances into an indicative XLM value
+  using Horizon DEX orderbook mid-price (testnet quote source, no external
+  API). Per-asset rows and totals round half-up at a fixed precision with the
+  total equal to the sum of visible rows. Unpriced assets are excluded and
+  listed, partial totals are labelled, stale snapshots are marked stale, and
+  refresh respects visibility and rate limits. Mainnet pricing is deferred by
+  ADR.
 - **Testnet deployment setup** (`netlify.toml`): Next.js runtime on Node 20
   with `NEXT_PUBLIC_STELLAR_NETWORK=testnet`, a commit-stamped build
   (`NEXT_PUBLIC_COMMIT_SHA`, shown in the footer and on `/status`), and PR

@@ -27,6 +27,7 @@ lives in `app/` and `components/` and holds no business logic.
 │   config.ts     network/env selection              │
 │   client.ts     Horizon server + request policy    │
 │   account.ts    load account, balances, reserves   │
+│   valuation.ts  exact BigInt rational valuation    │
 │   payments.ts   send-tx building, history paging   │
 │   trustlines.ts changeTrust building               │
 │   streampay.ts  read-only StreamPay stream viewer  │
@@ -211,3 +212,78 @@ Nyx gains stream visibility with zero new signing surface. The cost is a
 deep-link hop to claim, and a viewer whose paused-stream accrual is only
 as exact as the contract's public getters allow. Both are preferable to a
 half-reviewed claim path in a self-custody wallet.
+
+## ADR — Portfolio valuation uses Horizon DEX mid-price (testnet, indicative only)
+
+- **Status:** accepted (issue #47)
+- **Date:** 2026-12-17
+
+### Context
+
+Users hold XLM and issued assets but see no aggregate sense of value. A
+valuation is display-only, yet it can mislead if it uses floating point,
+hides stale prices, or treats an asset with no trustworthy market as zero.
+Nyx is testnet-only until `lib/wallet/` gets a professional review, so any
+fiat price from an external API would look authoritative while describing
+real markets that testnet balances cannot realise.
+
+### Decision
+
+**Source:** Horizon DEX orderbook mid-price on the configured network,
+quoted in native XLM by default. The production transport
+(`createHorizonOrderbookTransport` in `lib/stellar/valuation.ts`) reads
+`/order_book` for each asset against the quote asset, takes the best bid and
+ask (`price_r` exact rationals), and computes the mid-price with exact BigInt
+rational arithmetic. Native XLM is quoted as 1. No external price API is
+contacted.
+
+**Why not an external API:** it adds a new third party that sees every asset
+the user holds (and their IP/timing) while CSP `connect-src` already permits
+HTTPS. It also imports a trust assumption (price accuracy, uptime, terms)
+that has not been reviewed for a wallet. Horizon is already trusted for
+account reads, so the orderbook adds no new observer.
+
+**Trust assumptions:** Horizon can lie about the order book or return
+manipulated trades. Testnet books are thin and illiquid: one small order can
+move the mid-price arbitrarily. That is why values are labelled
+**indicative**, never "balance" or "worth"; the UI states the source, as-of
+time, and testnet caveat. The mid-price is a display convention, not a
+valuation safe for trading or tax decisions.
+
+**Math and rounding:** prices are decimal strings (plain or exponent
+notation) parsed into reduced BigInt rationals; zero, negative, malformed,
+and out-of-range values are rejected and the asset is treated as unpriced.
+Balances are converted to stroops (`BigInt`), multiplied by the rational, and
+rounded **half-up** to a fixed display precision (default 2 decimals; the UI
+uses 7 for XLM). Each asset row is rounded first and the total is the exact
+sum of the rounded rows, so the displayed total always equals the sum of the
+displayed rows — no off-by-one-cent discrepancy. Formatting uses pure
+BigInt/string grouping with fixed currency symbols/codes, never a float or
+`Intl` currency conversion of stroop values.
+
+**Unpriced and stale states:** an asset with no quote, an invalid quote, or
+an empty order book is listed as **Unpriced** and excluded from the total;
+the total is labelled **Partial total** and names the excluded assets. It is
+never valued at zero silently. On a failed refresh the last successful
+snapshot is kept with a **Stale** badge and error text; past the staleness
+window (`60s`) a snapshot is stale even without a failure. Refreshes are
+rate-limited (`30s` minimum), pause while the page is hidden, and a network
+switch (`ValuationStore.setNetwork`) clears the previous network's prices and
+discards in-flight old-network replies.
+
+**Why mainnet pricing is deferred:** testnet mid-prices demonstrate the
+pipeline honestly. Mainnet valuation needs a reviewed price source with
+liquidity/decimals/manipulation analysis, fiat currency policy, and a
+privacy review of any external API. Until then mainnet builds show an
+explicit "valuation is testnet-only" state rather than invented numbers.
+
+### Consequences
+
+- Users get a live, honest, exact-arithmetic valuation on testnet with no
+  new third party or CSP change.
+- Illiquid or unlisted testnet assets show as unpriced instead of fake zeros;
+  partial totals are visibly partial.
+- The price source is injectable (`PriceTransport`), so a maintainer can add
+  a reviewed source for mainnet without touching the valuation math or UI.
+- Display precision and the sum-of-rounded-rows rule are pinned by
+  `tests/valuation.test.ts`.
