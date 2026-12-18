@@ -18,6 +18,7 @@ export interface Sep41Metadata {
   symbol?: string;
   decimals?: number;
   totalSupply?: string;
+  totalSupplyRaw?: string;
   warnings: string[];
 }
 
@@ -143,7 +144,7 @@ export async function fetchSep41Metadata(
     warnings.push("This token reports more than 18 decimal places, which is unusual.");
   }
   if (decimals !== undefined && decimals > 255) {
-    calls.total_supply = { functionName: "total_supply", status: "error", error: "Decimals exceed the safe formatting limit; raw supply is not formatted." };
+    warnings.push("The reported precision exceeds the safe formatting limit; total supply is shown in raw units.");
   }
 
   let totalSupply: string | undefined;
@@ -159,5 +160,5 @@ export async function fetchSep41Metadata(
     }
   }
 
-  return { contractId: normalizedId, calls, name, symbol, decimals, totalSupply, warnings };
+  return { contractId: normalizedId, calls, name, symbol, decimals, totalSupply, totalSupplyRaw: supplyText, warnings };
 }
