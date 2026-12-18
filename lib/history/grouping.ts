@@ -33,7 +33,7 @@ export function formatHistoryGroupLabel(
   if (key === shiftCalendarDay(today, -1)) return "Yesterday";
   const [year, month, day] = key.split("-").map(Number);
   return new Intl.DateTimeFormat(undefined, {
-    timeZone,
+    timeZone: "UTC",
     weekday: "long",
     month: "long",
     day: "numeric",
