@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
+import {
+  FormErrorSummary,
+  type FormErrorItem,
+} from "../../components/ui/FormErrorSummary";
 import { Input } from "../../components/ui/Input";
 import { useWallet } from "../../components/WalletProvider";
 import { createWallet, finalizeWallet, isValidSecretKey } from "../../lib/wallet/wallet";
@@ -34,17 +38,50 @@ export default function CreateWalletPage() {
   const [confirmedBackup, setConfirmedBackup] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
 
   const replacing = walletStatus === "locked" || walletStatus === "unlocked";
 
   const strength = useMemo(() => passwordStrength(password), [password]);
-  const passwordReady =
-    password.length >= MIN_PASSWORD_LENGTH && confirmPassword === password;
+  const liveConfirmMismatch =
+    confirmPassword.length > 0 && confirmPassword !== password
+      ? "The two passwords do not match."
+      : undefined;
+  const displayedConfirmError = confirmError ?? liveConfirmMismatch;
+
+  const summaryErrors = useMemo<FormErrorItem[]>(() => {
+    const items: FormErrorItem[] = [];
+    if (mode === "import" && importError) {
+      items.push({ fieldId: "create-secret-key", message: importError });
+    }
+    if (passwordError) {
+      items.push({ fieldId: "create-password", message: passwordError });
+    }
+    if (confirmError) {
+      items.push({ fieldId: "create-confirm-password", message: confirmError });
+    }
+    if (error) {
+      items.push({ message: error });
+    }
+    return items;
+  }, [mode, importError, passwordError, confirmError, error]);
+
+  useEffect(() => {
+    if (submitCount > 0) {
+      errorSummaryRef.current?.focus();
+    }
+  }, [submitCount]);
 
   const startCreate = () => {
     setError(null);
+    setImportError(null);
+    setPasswordError(null);
+    setConfirmError(null);
     const created = createWallet();
     setMode("create");
     setPublicKey(created.publicKey);
@@ -55,6 +92,8 @@ export default function CreateWalletPage() {
   const startImport = () => {
     setError(null);
     setImportError(null);
+    setPasswordError(null);
+    setConfirmError(null);
     setMode("import");
     setPublicKey(null);
     setSecretKey(null);
@@ -64,33 +103,47 @@ export default function CreateWalletPage() {
   const continueFromBackup = () => {
     if (!confirmedBackup || !secretKey) return;
     setError(null);
+    setPasswordError(null);
+    setConfirmError(null);
     setStage("password");
   };
 
   const submit = async () => {
+    if (busy) return;
     const secret = mode === "create" ? secretKey : importValue.trim();
+    let nextImportError: string | null = null;
+    let nextPasswordError: string | null = null;
+    let nextConfirmError: string | null = null;
+    let nextFormError: string | null = null;
+
     if (!secret || !isValidSecretKey(secret)) {
       if (mode === "import") {
-        setImportError(
-          "That is not a valid Stellar secret key (starts with S, 35 characters)."
-        );
+        nextImportError =
+          "That is not a valid Stellar secret key (starts with S, 56 characters).";
       } else {
-        setError("The generated key was lost. Start over to create a new wallet.");
+        nextFormError = "The generated key was lost. Start over to create a new wallet.";
       }
+    }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      nextPasswordError = `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`;
+    }
+    if (confirmPassword !== password || confirmPassword.length === 0) {
+      nextConfirmError = "The two passwords do not match.";
+    }
+
+    setImportError(nextImportError);
+    setPasswordError(nextPasswordError);
+    setConfirmError(nextConfirmError);
+    setError(nextFormError);
+
+    if (nextImportError || nextPasswordError || nextConfirmError || nextFormError) {
+      setSubmitCount((c) => c + 1);
       return;
     }
-    if (!passwordReady) {
-      setError(
-        confirmPassword !== password
-          ? "The two passwords do not match."
-          : `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`
-      );
-      return;
-    }
+
     setBusy(true);
-    setError(null);
     try {
-      await finalizeWallet(secret, password);
+      await finalizeWallet(secret!, password);
       // Scrub the plaintext key and password from this component's state.
       setSecretKey(null);
       setImportValue("");
@@ -100,6 +153,7 @@ export default function CreateWalletPage() {
     } catch (e) {
       console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
+      setSubmitCount((c) => c + 1);
     } finally {
       setBusy(false);
     }
@@ -154,12 +208,16 @@ export default function CreateWalletPage() {
               danger
             />
           </div>
-          <label className="mt-4 flex items-start gap-2 text-sm text-ink">
+          <label
+            htmlFor="create-confirm-backup"
+            className="mt-4 flex items-start gap-2 text-sm text-ink"
+          >
             <input
+              id="create-confirm-backup"
               type="checkbox"
               checked={confirmedBackup}
               onChange={(e) => setConfirmedBackup(e.target.checked)}
-              className="mt-0.5 accent-blush-500"
+              className="mt-0.5 accent-blush-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blush-400"
             />
             I&apos;ve saved my secret key somewhere safe.
           </label>
@@ -176,52 +234,76 @@ export default function CreateWalletPage() {
           <CardTitle>
             {mode === "create" ? "Choose your password" : "Import and protect your key"}
           </CardTitle>
-          {mode === "import" && (
-            <div className="mb-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            <FormErrorSummary ref={errorSummaryRef} errors={summaryErrors} />
+            {mode === "import" && (
               <Input
+                id="create-secret-key"
                 label="Secret key"
                 placeholder="S…"
                 value={importValue}
-                onChange={(e) => setImportValue(e.target.value)}
+                onChange={(e) => {
+                  setImportValue(e.target.value);
+                  if (importError) setImportError(null);
+                }}
                 error={importError ?? undefined}
-                hint="Starts with S, 35 characters. It is encrypted immediately and never stored in plain text."
+                hint="Starts with S, 56 characters. Encrypted immediately and never stored in plain text."
+                required
                 autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
                 spellCheck={false}
               />
-            </div>
-          )}
-          <div className="flex flex-col gap-4">
+            )}
             <div>
               <Input
+                id="create-password"
                 label="Password"
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
+                }}
+                error={passwordError ?? undefined}
                 hint={`At least ${MIN_PASSWORD_LENGTH} characters. Nyx cannot reset it for you.`}
+                required
                 autoComplete="new-password"
               />
               <StrengthMeter score={strength.score} label={strength.label} />
             </div>
             <Input
+              id="create-confirm-password"
               label="Confirm password"
               type="password"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              error={
-                confirmPassword.length > 0 && confirmPassword !== password
-                  ? "The two passwords do not match."
-                  : undefined
-              }
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (confirmError) setConfirmError(null);
+              }}
+              error={displayedConfirmError}
+              hint="Re-enter the same password to confirm."
+              required
               autoComplete="new-password"
             />
-            {error && <p className="text-sm text-danger">{error}</p>}
             <div className="flex gap-3">
               {mode === "import" && (
-                <Button variant="secondary" onClick={() => setStage("choice")}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setStage("choice")}
+                >
                   Back
                 </Button>
               )}
-              <Button onClick={() => void submit()} disabled={busy || !passwordReady}>
+              <Button type="submit" disabled={busy}>
                 {busy ? "Encrypting your wallet…" : "Create wallet"}
               </Button>
             </div>
@@ -229,7 +311,7 @@ export default function CreateWalletPage() {
               Encryption runs in your browser (AES-GCM, 600,000 key-derivation steps),
               which takes a second or two.
             </p>
-          </div>
+          </form>
         </Card>
       )}
     </div>

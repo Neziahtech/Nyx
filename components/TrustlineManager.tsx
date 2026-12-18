@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
+import { FormErrorSummary, type FormErrorItem } from "./ui/FormErrorSummary";
 import { Input } from "./ui/Input";
 import { Badge } from "./ui/Badge";
 import { useWallet } from "./WalletProvider";
@@ -47,6 +48,28 @@ export function TrustlineManager() {
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [submitCount, setSubmitCount] = useState(0);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+
+  const summaryErrors = useMemo<FormErrorItem[]>(() => {
+    const items: FormErrorItem[] = [];
+    if (fieldErrors.code) {
+      items.push({ fieldId: "trustline-code", message: fieldErrors.code });
+    }
+    if (fieldErrors.issuer) {
+      items.push({ fieldId: "trustline-issuer", message: fieldErrors.issuer });
+    }
+    if (error) {
+      items.push({ message: error });
+    }
+    return items;
+  }, [fieldErrors, error]);
+
+  useEffect(() => {
+    if (submitCount > 0) {
+      errorSummaryRef.current?.focus();
+    }
+  }, [submitCount]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -114,7 +137,11 @@ export function TrustlineManager() {
       errs.issuer = "Issuer must be a valid Stellar account address (G…).";
     }
     setFieldErrors(errs);
-    if (Object.keys(errs).length > 0 || !account || !submitPreflight.canSubmit) return;
+    if (Object.keys(errs).length > 0) {
+      setSubmitCount((c) => c + 1);
+      return;
+    }
+    if (!account || !submitPreflight.canSubmit) return;
 
     setPending("add");
     try {
@@ -132,6 +159,7 @@ export function TrustlineManager() {
     } catch (e) {
       console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
+      setSubmitCount((c) => c + 1);
     } finally {
       setPending(null);
     }
@@ -157,6 +185,7 @@ export function TrustlineManager() {
     } catch (e) {
       console.error(friendlyErrorMessage(e));
       setError(friendlyError(e));
+      setSubmitCount((c) => c + 1);
     } finally {
       setPending(null);
     }
@@ -242,21 +271,52 @@ export function TrustlineManager() {
 
       <Card>
         <CardTitle>Add a trustline</CardTitle>
-        <div className="flex flex-col gap-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void addTrustline();
+          }}
+          noValidate
+          className="flex flex-col gap-4"
+        >
+          <FormErrorSummary ref={errorSummaryRef} errors={summaryErrors} />
           <Input
+            id="trustline-code"
             label="Asset code"
             placeholder="USDC"
+            required
+            autoComplete="off"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
             value={code}
-            onChange={(e) => setCode(e.target.value)}
-            error={fieldErrors.code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              if (fieldErrors.code) {
+                setFieldErrors((errs) => ({ ...errs, code: "" }));
+              }
+            }}
+            error={fieldErrors.code || undefined}
+            hint="1–12 alphanumeric characters (for example, USDC)."
           />
           <Input
+            id="trustline-issuer"
             label="Issuer address"
             placeholder="G…"
+            required
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={issuer}
-            onChange={(e) => setIssuer(e.target.value)}
-            error={fieldErrors.issuer}
-            hint="The account that issued the asset. Verify it with the issuer's docs."
+            onChange={(e) => {
+              setIssuer(e.target.value);
+              if (fieldErrors.issuer) {
+                setFieldErrors((errs) => ({ ...errs, issuer: "" }));
+              }
+            }}
+            error={fieldErrors.issuer || undefined}
+            hint="56-character G… Stellar account address. Verify it with the issuer's docs."
           />
           {showPreflight && (
             <div
@@ -332,11 +392,14 @@ export function TrustlineManager() {
             </div>
           )}
 
-          {result && <p className="text-sm text-success">{result}</p>}
-          {error && <p className="text-sm text-danger">{error}</p>}
+          {result && (
+            <p role="status" aria-live="polite" className="text-sm text-success">
+              {result}
+            </p>
+          )}
           <div>
             <Button
-              onClick={() => void addTrustline()}
+              type="submit"
               disabled={
                 pending !== null || status === "loading" || !submitPreflight.canSubmit
               }
@@ -344,7 +407,7 @@ export function TrustlineManager() {
               {pending === "add" ? "Signing and submitting…" : "Add trustline"}
             </Button>
           </div>
-        </div>
+        </form>
       </Card>
     </div>
   );
