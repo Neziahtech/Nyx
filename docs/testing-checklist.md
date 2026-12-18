@@ -309,3 +309,69 @@ go; asset search must only ever call the configured Horizon `/assets`.
 - [ ] Playwright harness: see docs/e2e-playwright.md — `@playwright/test`
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
+
+## 18. Connectivity and degraded-network UX (issue #80)
+
+Automated coverage is `tests/connectivity.test.ts` (probe classification,
+captive-portal rejection, probe timeout, debounce, rapid toggling, stop on
+lock/hidden, user-triggered check, submission guidance). The manual pass below
+uses DevTools → Network → Offline and throttling.
+
+- [ ] While unlocked, the banner shows **Online** and the `/status`
+      Connectivity card shows state, last checked time, and latency. Only the
+      configured Horizon root is requested (check DevTools → Network); no
+      third-party hosts are contacted.
+- [ ] DevTools → Offline: within ~1–2 seconds the banner shows **Offline** and
+      dashboard/history show a stale notice with the last-updated time and a
+      **Retry** button. Receive still shows the address and QR code, with an
+      offline note.
+- [ ] Toggle Offline on and back on quickly (<1s): no offline banner flash.
+- [ ] Send and Trustlines are disabled with a plain-language reason while
+      offline; the reason is announced politely and focus does not move.
+- [ ] Throttle to Slow 3G: a probe above the slow threshold shows **Degraded —
+      slow connection**, Send/Trustlines show a warning but stay usable.
+- [ ] Block the Horizon host (or simulate timeout): banner and `/status` show
+      **Degraded**, and **Check again** triggers a fresh probe. While sending,
+      the button shows progress, a timeout shows an honest error with retry,
+      and no duplicate submission is made automatically.
+- [ ] Lock the wallet: probing stops (no Horizon requests in DevTools) and the
+      banner says connectivity is paused while locked. Hide the tab: probing
+      stops until the tab is visible again.
+- [ ] Screen readers: state changes are announced via a polite live region,
+      and keyboard focus is never moved by a connectivity change.
+
+## 19. Pending-transaction tracker (issue #44)
+
+Automated coverage is `tests/tx-tracker.test.ts` (mocked Horizon responses for
+success, failure with result codes, not-found-yet with backoff, transient
+errors, full-window unknown, expiry/retention/cap, dedupe, network filtering,
+and history reconciliation). Manual testnet pass below.
+
+- [ ] Send a small testnet payment from `/send`; after success open `/status`:
+      the **Submitted transactions** card lists the hash as **pending** (or
+      already **confirmed** if the network finalized quickly) with amount,
+      asset, and a shortened destination.
+- [ ] Reload the browser immediately after submitting: the tracker entry
+      survives, polling resumes, and the entry resolves to **confirmed**.
+- [ ] Dashboard Activity shows the payment exactly once, linked to its hash
+      (not missing while history lags, not duplicated when history catches up).
+      Once history contains the hash, the tracker entry is retired and the
+      status card no longer lists it.
+- [ ] Deliberately submit a failing testnet payment (e.g. send a custom asset
+      to an account without a trustline): the tracker resolves it to **failed**
+      and shows plain-language text with a next step (for example, "The
+      recipient does not have a trustline…"), with no raw XDR.
+- [ ] Stop the tracker with **Dismiss** / **Stop tracking** and confirm the
+      entry is gone from storage (`nyx.tx_tracker.v1` in localStorage).
+- [ ] Simulate a hash that never appears (or block Horizon transaction lookups
+      in DevTools): after the tracking window the entry becomes **unknown —
+      check explorer** with a working **Copy hash** button, not "failed".
+- [ ] Switch network config (testnet ↔ mainnet build): tracker entries for the
+      other network are not listed and their hashes are never polled against
+      the wrong Horizon.
+- [ ] Lock the wallet while an entry is pending: polling stops (no Horizon
+      requests in DevTools); unlocking resumes tracking.
+- [ ] Confirm localStorage `nyx.tx_tracker.v1` contains only hash, network,
+      account, destination, asset, stroops amount, timestamps, and poll state —
+      no secret key, seed, password, session material, signed XDR, or builder
+      output.

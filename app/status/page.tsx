@@ -3,12 +3,22 @@
 import { useState } from "react";
 import Link from "next/link";
 
+import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
+import { useTxTracker } from "../../components/useTxTracker";
+import {
+  translateTxFailure,
+  type TrackedTransaction,
+} from "../../lib/stellar/tx-tracker";
+import { explorerTxUrl } from "../../lib/stellar/config";
+import { stroopsToAmount } from "../../lib/stellar/validation";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
 import { useWallet } from "../../components/WalletProvider";
+import { useConnectivity } from "../../components/ConnectivityProvider";
+import { describeConnectivity } from "../../lib/connectivity";
 import {
   accountSummaryFilename,
   buildAccountSummary,
@@ -32,8 +42,20 @@ export default function StatusPage() {
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [copiedHash, setCopiedHash] = useState<string | null>(null);
+  const { entries: tracked, dismiss: dismissTracked } = useTxTracker();
   const { publicKey, walletStatus, balances, reserve, notFunded, status, fetchedAt } =
     useWallet();
+  const { snapshot, active, checkNow } = useConnectivity();
+
+  const copyHash = async (hash: string) => {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopiedHash(hash);
+    } catch {
+      setCopiedHash(null);
+    }
+  };
 
   const checkHorizon = async () => {
     setState("checking");
@@ -139,6 +161,45 @@ export default function StatusPage() {
       </Card>
 
       <Card>
+        <CardTitle>Connectivity</CardTitle>
+        <dl className="mt-2 space-y-2 text-sm">
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">State</dt>
+            <dd className="font-medium text-ink" role="status" aria-live="polite">
+              {active ? describeConnectivity(snapshot) : "Paused while locked"}
+            </dd>
+          </div>
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">Last checked</dt>
+            <dd className="text-ink">
+              {active && snapshot.checkedAt
+                ? new Date(snapshot.checkedAt).toLocaleTimeString()
+                : "Not yet"}
+            </dd>
+          </div>
+          {active && snapshot.latencyMs !== null && (
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt className="text-dim">Last round-trip</dt>
+              <dd className="text-ink">{Math.round(snapshot.latencyMs)} ms</dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-2 text-xs text-dim">
+          Nyx checks only the configured Horizon URL, and only while the wallet is
+          unlocked and this tab is visible. No third-party services are contacted.
+        </p>
+        <div className="mt-3">
+          <Button
+            variant="secondary"
+            onClick={checkNow}
+            disabled={!active || snapshot.probing}
+          >
+            {snapshot.probing ? "Checking…" : "Check again"}
+          </Button>
+        </div>
+      </Card>
+
+      <Card>
         <CardTitle>Horizon reachability</CardTitle>
         <p className="text-sm text-dim">
           Makes one request to the Horizon endpoint above, from this browser.
@@ -184,6 +245,31 @@ export default function StatusPage() {
         )}
       </Card>
 
+      <Card>
+        <CardTitle>Submitted transactions</CardTitle>
+        <p className="text-sm text-dim">
+          Pending payments tracked from this browser. Nyx checks Horizon by hash until the
+          result is final. Tracking is read-only and never resubmits a transaction.
+        </p>
+        {tracked.length === 0 ? (
+          <p className="mt-3 text-sm text-dim">
+            No tracked transactions on this network.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-blush-200">
+            {tracked.map((entry) => (
+              <TrackedRow
+                key={entry.hash}
+                entry={entry}
+                copied={copiedHash === entry.hash}
+                onCopy={() => void copyHash(entry.hash)}
+                onDismiss={() => dismissTracked(entry.hash)}
+              />
+            ))}
+          </ul>
+        )}
+      </Card>
+
       <div className="text-center">
         <Link
           href="/"
@@ -193,5 +279,84 @@ export default function StatusPage() {
         </Link>
       </div>
     </div>
+  );
+}
+
+function TrackedRow({
+  entry,
+  copied,
+  onCopy,
+  onDismiss,
+}: {
+  entry: TrackedTransaction;
+  copied: boolean;
+  onCopy: () => void;
+  onDismiss: () => void;
+}) {
+  const amount = stroopsToAmount(BigInt(entry.amountStroops));
+  const asset = entry.assetCode === "native" ? "XLM" : entry.assetCode;
+  const failure =
+    entry.status === "failed" && entry.resultCodes
+      ? translateTxFailure(entry.resultCodes)
+      : null;
+
+  return (
+    <li className="flex flex-col gap-2 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-ink">
+          {amount} {asset} to {entry.destination.slice(0, 6)}…
+          {entry.destination.slice(-4)}
+        </span>
+        {entry.status === "pending" && <Badge tone="blush">pending</Badge>}
+        {entry.status === "success" && <Badge tone="success">confirmed</Badge>}
+        {entry.status === "failed" && <Badge tone="danger">failed</Badge>}
+        {entry.status === "unknown" && (
+          <Badge tone="neutral">unknown — check explorer</Badge>
+        )}
+      </div>
+      <p className="break-all font-mono text-xs text-dim">{entry.hash}</p>
+      {entry.status === "pending" && (
+        <p className="text-xs text-dim" aria-live="polite">
+          Waiting for the network to confirm this transaction. Poll attempts:{" "}
+          {entry.attempts}.
+        </p>
+      )}
+      {entry.status === "unknown" && (
+        <p className="text-xs text-dim">
+          Nyx did not find this hash within the tracking window. It is not assumed failed
+          — copy the hash and check the explorer.
+        </p>
+      )}
+      {failure && (
+        <div className="rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">
+          <p>{failure.summary}</p>
+          <p className="mt-1 font-medium">Next step: {failure.nextStep}</p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={onCopy}
+          className="text-xs font-medium text-blush-500 hover:text-blush-600"
+        >
+          {copied ? "Copied!" : "Copy hash"}
+        </button>
+        <a
+          href={explorerTxUrl(entry.hash)}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs font-medium text-blush-500 hover:text-blush-600"
+        >
+          View in explorer
+        </a>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="text-xs font-medium text-dim hover:text-ink"
+        >
+          {entry.status === "pending" ? "Stop tracking" : "Dismiss"}
+        </button>
+      </div>
+    </li>
   );
 }
