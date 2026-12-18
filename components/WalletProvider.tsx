@@ -120,9 +120,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         }
         console.error(friendlyErrorMessage(e));
         setError(friendlyError(e));
-        // A failed refresh must not leave the previous fetch time
-        // labelling stale data as fresh.
-        setFetchedAt(null);
+        // Keep the previous fetch time so the UI can show it as a stale
+        // timestamp next to the error and retry button. Lock/logout clears
+        // it via clearAccountState so it never leaks across sessions.
         setStatus("error");
       }
     },

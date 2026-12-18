@@ -17,6 +17,8 @@ import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
 import { useWallet } from "../../components/WalletProvider";
+import { useConnectivity } from "../../components/ConnectivityProvider";
+import { describeConnectivity } from "../../lib/connectivity";
 import {
   accountSummaryFilename,
   buildAccountSummary,
@@ -44,6 +46,7 @@ export default function StatusPage() {
   const { entries: tracked, dismiss: dismissTracked } = useTxTracker();
   const { publicKey, walletStatus, balances, reserve, notFunded, status, fetchedAt } =
     useWallet();
+  const { snapshot, active, checkNow } = useConnectivity();
 
   const copyHash = async (hash: string) => {
     try {
@@ -155,6 +158,45 @@ export default function StatusPage() {
             </dd>
           </div>
         </dl>
+      </Card>
+
+      <Card>
+        <CardTitle>Connectivity</CardTitle>
+        <dl className="mt-2 space-y-2 text-sm">
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">State</dt>
+            <dd className="font-medium text-ink" role="status" aria-live="polite">
+              {active ? describeConnectivity(snapshot) : "Paused while locked"}
+            </dd>
+          </div>
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-dim">Last checked</dt>
+            <dd className="text-ink">
+              {active && snapshot.checkedAt
+                ? new Date(snapshot.checkedAt).toLocaleTimeString()
+                : "Not yet"}
+            </dd>
+          </div>
+          {active && snapshot.latencyMs !== null && (
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt className="text-dim">Last round-trip</dt>
+              <dd className="text-ink">{Math.round(snapshot.latencyMs)} ms</dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-2 text-xs text-dim">
+          Nyx checks only the configured Horizon URL, and only while the wallet is
+          unlocked and this tab is visible. No third-party services are contacted.
+        </p>
+        <div className="mt-3">
+          <Button
+            variant="secondary"
+            onClick={checkNow}
+            disabled={!active || snapshot.probing}
+          >
+            {snapshot.probing ? "Checking…" : "Check again"}
+          </Button>
+        </div>
       </Card>
 
       <Card>

@@ -1,6 +1,10 @@
+"use client";
+
 import Link from "next/link";
 
 import { stellarConfig } from "../lib/stellar/config";
+import { describeConnectivity } from "../lib/connectivity";
+import { useConnectivity } from "./ConnectivityProvider";
 
 /**
  * Always-visible network banner.
@@ -10,11 +14,19 @@ import { stellarConfig } from "../lib/stellar/config";
  * `/create` and `/unlock`, which is where the wrong key gets imported. This is
  * deliberately outside `WalletGate` so it also renders while locked.
  *
- * Server component: the network comes from build-time config and never
- * changes at runtime.
+ * Connectivity state is announced politely (aria-live) without taking focus.
+ * Probes pause while locked, so the banner says so instead of guessing.
  */
 export function NetworkBanner() {
   const isTestnet = stellarConfig.name === "testnet";
+  const { snapshot, active, checkNow } = useConnectivity();
+  const stateLabel = describeConnectivity(snapshot);
+  const stateTone =
+    snapshot.state === "online"
+      ? "text-success"
+      : snapshot.state === "offline"
+        ? "text-danger"
+        : "text-ink";
 
   return (
     <div
@@ -36,6 +48,36 @@ export function NetworkBanner() {
         <span>
           Real funds. Transactions are irreversible — double-check every address.
         </span>
+      )}
+      <span className="mx-2 text-dim" aria-hidden="true">
+        ·
+      </span>
+      <span
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className={`font-semibold ${active ? stateTone : "text-dim"}`}
+      >
+        {active
+          ? snapshot.probing
+            ? "Checking…"
+            : stateLabel
+          : "Connectivity paused while locked"}
+      </span>
+      {active && (
+        <>
+          <span className="mx-2 text-dim" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            onClick={checkNow}
+            disabled={snapshot.probing}
+            className="font-medium text-blush-500 hover:text-blush-600 disabled:opacity-50"
+          >
+            {snapshot.probing ? "Checking…" : "Check again"}
+          </button>
+        </>
       )}
       <span className="mx-2 text-dim" aria-hidden="true">
         ·

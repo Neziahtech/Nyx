@@ -321,7 +321,7 @@ partner is named. The manual pass below needs a keyboard and a narrow
 viewport (DevTools device toolbar).
 
 - [ ] **/anchors** shows the step indicator (`1. Details & quote` … `4. Track
-  status`), a **Testnet preview** badge on testnet, and a neutral anchor
+status`), a **Testnet preview** badge on testnet, and a neutral anchor
       list with capabilities (SEP-24 / SEP-6 / SEP-38 draft) and no ranking.
 - [ ] Withdraw/deposit with an issued asset and no trustline → a plain-language
       trustline blocker with an **Add a trustline →** link appears **before**
@@ -356,6 +356,36 @@ viewport (DevTools device toolbar).
 - [ ] Switch account mid-flow (log out/unlock another key in another tab) →
       the flow resets to step 1 and pending transactions stay tied to the
       original account.
+
+## 20. Connectivity and degraded-network UX (issue #80)
+
+Automated coverage is `tests/connectivity.test.ts` (probe classification,
+captive-portal rejection, probe timeout, debounce, rapid toggling, stop on
+lock/hidden, user-triggered check, submission guidance). The manual pass below
+uses DevTools → Network → Offline and throttling.
+
+- [ ] While unlocked, the banner shows **Online** and the `/status`
+      Connectivity card shows state, last checked time, and latency. Only the
+      configured Horizon root is requested (check DevTools → Network); no
+      third-party hosts are contacted.
+- [ ] DevTools → Offline: within ~1–2 seconds the banner shows **Offline** and
+      dashboard/history show a stale notice with the last-updated time and a
+      **Retry** button. Receive still shows the address and QR code, with an
+      offline note.
+- [ ] Toggle Offline on and back on quickly (<1s): no offline banner flash.
+- [ ] Send and Trustlines are disabled with a plain-language reason while
+      offline; the reason is announced politely and focus does not move.
+- [ ] Throttle to Slow 3G: a probe above the slow threshold shows **Degraded —
+      slow connection**, Send/Trustlines show a warning but stay usable.
+- [ ] Block the Horizon host (or simulate timeout): banner and `/status` show
+      **Degraded**, and **Check again** triggers a fresh probe. While sending,
+      the button shows progress, a timeout shows an honest error with retry,
+      and no duplicate submission is made automatically.
+- [ ] Lock the wallet: probing stops (no Horizon requests in DevTools) and the
+      banner says connectivity is paused while locked. Hide the tab: probing
+      stops until the tab is visible again.
+- [ ] Screen readers: state changes are announced via a polite live region,
+      and keyboard focus is never moved by a connectivity change.
 
 ## 19. Pending-transaction tracker (issue #44)
 
