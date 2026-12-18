@@ -7,6 +7,7 @@ import { Header } from "../components/Header";
 import { NetworkBanner } from "../components/NetworkBanner";
 import { WalletGate } from "../components/WalletGate";
 import { WalletProvider } from "../components/WalletProvider";
+import { THEME_INIT_SCRIPT } from "../lib/theme";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
@@ -24,7 +25,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <head>
+        <script>{THEME_INIT_SCRIPT}</script>
+      </head>
       <body className="flex min-h-screen flex-col font-sans">
         <WalletProvider>
           {/* Outside the gate: the network must be visible even while locked
@@ -35,10 +39,10 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8">{children}</main>
           </WalletGate>
         </WalletProvider>
-        <footer className="mx-auto mt-auto w-full max-w-3xl px-4 pb-8 text-center text-xs text-dim">
+        <footer className="mx-auto mt-auto w-full max-w-3xl px-4 pb-8 text-center text-xs text-dim dark:text-dim-dark">
           Nyx · {process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? "testnet"} · build{" "}
           <span className="font-mono">{BUILD_COMMIT}</span> ·{" "}
-          <a className="underline hover:text-ink" href="/status">
+          <a className="underline hover:text-ink dark:hover:text-ink-dark" href="/status">
             status
           </a>
         </footer>

@@ -2,15 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Nyx base styles: soft, clean, light — white base with a faint rose accent. */
+/* Nyx base styles: light default, with class-based dark mode applied pre-paint. */
 :root {
   color-scheme: light;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
 body {
-  @apply bg-blush-50 text-ink antialiased;
+  @apply bg-blush-50 text-ink antialiased dark:bg-blush-950 dark:text-ink-dark;
 }
 
 * {
-  @apply border-blush-200;
+  @apply border-blush-200 dark:border-blush-800;
+}
+
+@media (forced-colors: active) {
+  *:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }

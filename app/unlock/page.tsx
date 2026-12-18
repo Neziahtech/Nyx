@@ -82,7 +82,7 @@ export default function UnlockPage() {
     return (
       <Card className="mx-auto max-w-md">
         <CardTitle>Wallet data unreadable</CardTitle>
-        <p className="text-sm text-ink">
+        <p className="text-sm text-ink dark:text-ink-dark">
           The stored wallet data is damaged and cannot be decrypted. If you have your
           secret key backed up, you can create or import a fresh wallet — this replaces
           the damaged data.
@@ -98,9 +98,9 @@ export default function UnlockPage() {
     <Card className="mx-auto max-w-md">
       <CardTitle>Unlock your wallet</CardTitle>
       {publicKey && (
-        <p className="text-sm text-dim">
+        <p className="text-sm text-dim dark:text-dim-dark">
           Stored account:{" "}
-          <span className="font-mono text-xs text-ink">
+          <span className="font-mono text-xs text-ink dark:text-ink-dark">
             {publicKey.slice(0, 8)}…{publicKey.slice(-8)}
           </span>
         </p>
@@ -114,13 +114,13 @@ export default function UnlockPage() {
           autoComplete="current-password"
           autoFocus
         />
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && <p className="text-sm text-danger dark:text-danger-dark">{error}</p>}
         <div>
           <Button onClick={() => void submit()} disabled={busy || password.length === 0}>
             {busy ? "Unlocking…" : "Unlock"}
           </Button>
         </div>
-        <p className="text-xs text-dim">
+        <p className="text-xs text-dim dark:text-dim-dark">
           The key stays in memory only while unlocked and locks itself after {minutes}{" "}
           minutes of inactivity or when this tab closes. Password recovery does not exist
           — your secret key backup is the only way back in.

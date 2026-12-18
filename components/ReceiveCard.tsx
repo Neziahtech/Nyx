@@ -42,7 +42,9 @@ export function ReceiveCard() {
           level="M"
         />
       </div>
-      <p className="mt-4 break-all font-mono text-xs text-ink">{publicKey}</p>
+      <p className="mt-4 break-all font-mono text-xs text-ink dark:text-ink-dark">
+        {publicKey}
+      </p>
       <div className="mt-4 flex justify-center gap-3">
         <Button variant="secondary" onClick={() => void copy()}>
           {copied ? "Copied!" : "Copy address"}
@@ -51,12 +53,12 @@ export function ReceiveCard() {
           href={explorerAccountUrl(publicKey)}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center text-sm font-medium text-blush-500 hover:text-blush-600"
+          className="flex items-center text-sm font-medium text-blush-500 hover:text-blush-600 dark:text-blush-300 dark:hover:text-blush-400"
         >
           View account →
         </a>
       </div>
-      <p className="mt-5 rounded-xl bg-blush-100 px-4 py-3 text-xs text-ink">
+      <p className="mt-5 rounded-xl bg-blush-100 px-4 py-3 text-xs text-ink dark:bg-blush-800 dark:text-ink-dark">
         Only send <strong>Stellar assets</strong> to this address. Coins from other
         networks (Bitcoin, Ethereum, …) cannot be recovered — the Stellar network is the
         only thing Nyx can see.

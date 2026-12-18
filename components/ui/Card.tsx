@@ -10,7 +10,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`rounded-xl border border-blush-200 bg-white p-5 shadow-card ${className}`}
+      className={`rounded-xl border border-blush-200 bg-white p-5 shadow-card dark:border-blush-800 dark:bg-blush-900 ${className}`}
     >
       {children}
     </section>
@@ -19,5 +19,9 @@ export function Card({
 
 /** Card heading, in the deep neutral text color. */
 export function CardTitle({ children }: { children: ReactNode }) {
-  return <h2 className="mb-3 text-base font-semibold text-ink">{children}</h2>;
+  return (
+    <h2 className="mb-3 text-base font-semibold text-ink dark:text-ink-dark">
+      {children}
+    </h2>
+  );
 }

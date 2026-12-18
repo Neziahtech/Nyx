@@ -20,12 +20,12 @@ export function NetworkBanner() {
     <div
       className={`border-b px-4 py-1.5 text-center text-xs ${
         isTestnet
-          ? "border-blush-200 bg-blush-100 text-ink"
-          : "border-danger/30 bg-danger/10 text-danger"
+          ? "border-blush-200 bg-blush-100 text-ink dark:border-blush-800 dark:bg-blush-900 dark:text-ink-dark"
+          : "border-danger/30 bg-danger/10 text-danger dark:border-danger-dark/40 dark:bg-danger-dark/15 dark:text-danger-dark"
       }`}
     >
       <span className="font-semibold uppercase tracking-wide">{stellarConfig.name}</span>
-      <span className="mx-2 text-dim" aria-hidden="true">
+      <span className="mx-2 text-dim dark:text-dim-dark" aria-hidden="true">
         ·
       </span>
       {isTestnet ? (
@@ -37,11 +37,11 @@ export function NetworkBanner() {
           Real funds. Transactions are irreversible — double-check every address.
         </span>
       )}
-      <span className="mx-2 text-dim" aria-hidden="true">
+      <span className="mx-2 text-dim dark:text-dim-dark" aria-hidden="true">
         ·
       </span>
       <a
-        className="font-medium text-blush-500 hover:text-blush-600"
+        className="font-medium text-blush-500 hover:text-blush-600 dark:text-blush-300 dark:hover:text-blush-400"
         href={stellarConfig.explorerBaseUrl}
         target="_blank"
         rel="noreferrer"
@@ -50,11 +50,11 @@ export function NetworkBanner() {
       </a>
       {stellarConfig.friendbotUrl && (
         <>
-          <span className="mx-2 text-dim" aria-hidden="true">
+          <span className="mx-2 text-dim dark:text-dim-dark" aria-hidden="true">
             ·
           </span>
           <a
-            className="font-medium text-blush-500 hover:text-blush-600"
+            className="font-medium text-blush-500 hover:text-blush-600 dark:text-blush-300 dark:hover:text-blush-400"
             href={stellarConfig.friendbotUrl}
             target="_blank"
             rel="noreferrer"
@@ -63,10 +63,13 @@ export function NetworkBanner() {
           </a>
         </>
       )}
-      <span className="mx-2 text-dim" aria-hidden="true">
+      <span className="mx-2 text-dim dark:text-dim-dark" aria-hidden="true">
         ·
       </span>
-      <Link className="font-medium text-blush-500 hover:text-blush-600" href="/status">
+      <Link
+        className="font-medium text-blush-500 hover:text-blush-600 dark:text-blush-300 dark:hover:text-blush-400"
+        href="/status"
+      >
         Status
       </Link>
     </div>

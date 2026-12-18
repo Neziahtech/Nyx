@@ -108,7 +108,7 @@ export default function CreateWalletPage() {
   return (
     <div className="mx-auto flex max-w-md flex-col gap-5">
       {replacing && stage === "choice" && (
-        <div className="rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm text-ink">
+        <div className="rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm text-ink dark:border-danger-dark/40 dark:bg-danger-dark/15 dark:text-ink-dark">
           This browser already holds a wallet. Creating or importing a new one
           <span className="font-medium"> replaces and erases it</span> — make sure the
           current wallet&apos;s secret key is backed up first.{" "}
@@ -258,11 +258,13 @@ function ReadOnlyField({
   };
   return (
     <div className="mt-4">
-      <p className="text-sm font-medium text-ink">{label}</p>
+      <p className="text-sm font-medium text-ink dark:text-ink-dark">{label}</p>
       <div className="mt-1 flex items-center gap-2">
         <code
-          className={`flex-1 break-all rounded-xl border bg-blush-50 p-3 font-mono text-xs ${
-            danger ? "border-danger/40 text-danger" : "border-blush-200 text-ink"
+          className={`flex-1 break-all rounded-xl border bg-blush-50 p-3 font-mono text-xs dark:bg-blush-950 ${
+            danger
+              ? "border-danger/40 text-danger dark:border-danger-dark/50 dark:text-danger-dark"
+              : "border-blush-200 text-ink dark:border-blush-800 dark:text-ink-dark"
           }`}
         >
           {value}
@@ -290,18 +292,24 @@ function passwordStrength(password: string): { score: number; label: string } {
 function StrengthMeter({ score, label }: { score: number; label: string }) {
   if (score === 0) return null;
   const tone =
-    label === "Weak" ? "bg-danger" : label === "Fair" ? "bg-blush-500" : "bg-success";
+    label === "Weak"
+      ? "bg-danger dark:bg-danger-dark"
+      : label === "Fair"
+        ? "bg-blush-500 dark:bg-blush-400"
+        : "bg-success dark:bg-success-dark";
   return (
     <div className="mt-2 flex items-center gap-2">
       <div className="flex h-1.5 flex-1 gap-1">
         {[1, 2, 3, 4, 5].map((step) => (
           <div
             key={step}
-            className={`flex-1 rounded-full ${step <= score ? tone : "bg-blush-200"}`}
+            className={`flex-1 rounded-full ${
+              step <= score ? tone : "bg-blush-200 dark:bg-blush-800"
+            }`}
           />
         ))}
       </div>
-      <span className="text-xs text-dim">{label}</span>
+      <span className="text-xs text-dim dark:text-dim-dark">{label}</span>
     </div>
   );
 }
