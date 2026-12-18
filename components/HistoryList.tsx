@@ -92,6 +92,7 @@ export function HistoryList() {
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <time
                         dateTime={entry.createdAt}
+                        tabIndex={0}
                         title={formatAbsoluteHistoryTime(entry.createdAt)}
                         aria-label={formatAbsoluteHistoryTime(entry.createdAt)}
                         className="text-xs text-dim"
