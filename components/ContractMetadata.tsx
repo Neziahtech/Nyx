@@ -119,7 +119,7 @@ export function ContractMetadata() {
             <MetadataValue label="Name" value={metadata.name} />
             <MetadataValue label="Symbol" value={metadata.symbol} />
             <MetadataValue label="Decimals" value={metadata.decimals} />
-            <MetadataValue label="Total supply" value={metadata.totalSupply} />
+            <MetadataValue label={metadata.totalSupply === undefined && metadata.totalSupplyRaw !== undefined ? "Total supply (raw units)" : "Total supply"} value={metadata.totalSupply ?? metadata.totalSupplyRaw} />
           </dl>
 
           {metadata.warnings.map((warning) => (
