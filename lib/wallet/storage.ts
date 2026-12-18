@@ -106,3 +106,16 @@ export function hasKeystore(): boolean {
 export function deleteKeystore(): void {
   storage().removeItem(KEYSTORE_STORAGE_KEY);
 }
+
+/** Minimal Storage interface for non-secret persistence modules and tests. */
+export type NonSecretStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Return browser localStorage when available, or null in SSR/restricted contexts. */
+export function getNonSecretStorage(): NonSecretStorage | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
