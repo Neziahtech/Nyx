@@ -40,6 +40,17 @@ describe("groupHistoryEntries", () => {
     expect(groups[1].label).toBe("Yesterday");
   });
 
+  it("keeps entries on the same local day together across a DST jump", () => {
+    const dstNow = new Date("2026-03-08T12:00:00Z");
+    const groups = groupHistoryEntries([
+      entry("before-jump", "2026-03-08T06:30:00Z"),
+      entry("after-jump", "2026-03-08T07:30:00Z"),
+    ], dstNow, "America/New_York");
+    expect(groups).toHaveLength(1);
+    expect(groups[0].label).toBe("Today");
+    expect(groups[0].entries.map((item) => item.id)).toEqual(["before-jump", "after-jump"]);
+  });
+
   it("preserves entry order and skips invalid timestamps", () => {
     const groups = groupHistoryEntries([
       entry("new", "2026-12-18T11:00:00Z"),
