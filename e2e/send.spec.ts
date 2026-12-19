@@ -19,8 +19,8 @@ async function openSend(page: Page) {
   await page.getByRole("link", { name: "Send" }).click();
   await expect(page).toHaveURL(/\/send$/);
   await expect(page.getByRole("heading", { name: "Send on testnet" })).toBeVisible();
-  // Spendable hint proves the mocked account loaded before validating.
-  await expect(page.getByText("Spendable: 9998.5")).toBeVisible();
+  // Available-to-send hint proves the mocked account loaded before validating.
+  await expect(page.getByText(/Available to send: 9998\.5/)).toBeVisible();
 }
 
 test("send validation errors block review", async ({ page, baseURL }) => {
@@ -122,7 +122,7 @@ test("Horizon op_no_trust_line is explained, not shown raw", async ({
 
   await page.getByLabel("Destination address").fill(COUNTERPARTY);
   await page.getByLabel("Asset").selectOption(`TEST:${TEST_ISSUER}`);
-  await expect(page.getByText("Spendable: 25.5000000")).toBeVisible();
+  await expect(page.getByText(/Available to send: 25\.5/)).toBeVisible();
   await page.getByLabel("Amount").fill("1");
   await page.getByRole("button", { name: "Review payment" }).click();
   await page.getByRole("button", { name: "Confirm and send on testnet" }).click();

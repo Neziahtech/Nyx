@@ -15,7 +15,7 @@ import { friendlyErrorMessage } from "../lib/errors";
  * on white. Only Stellar-network assets should ever be sent to this address.
  */
 export function ReceiveCard() {
-  const { publicKey } = useWallet();
+  const { publicKey, accountLabel } = useWallet();
   const [copied, setCopied] = useState(false);
 
   if (!publicKey) return null; // pre-unlock render; the gate routes locked sessions away
@@ -42,6 +42,9 @@ export function ReceiveCard() {
           level="M"
         />
       </div>
+      {accountLabel && (
+        <p className="mb-1 text-sm font-semibold text-ink">{accountLabel}</p>
+      )}
       <p className="mt-4 break-all font-mono text-xs text-ink">{publicKey}</p>
       <div className="mt-4 flex justify-center gap-3">
         <Button variant="secondary" onClick={() => void copy()}>
