@@ -47,6 +47,39 @@ export function HistoryList() {
     }
   }, [publicKey, load]);
 
+  // Merge watcher events with the fetched pages. Watcher events keep the
+  // list live without a reload; dedupe by id/paging token so a reconciled
+  // fetch and a streamed event never show twice.
+  const liveEntries = useMemo<HistoryEntry[]>(() => {
+    if (!publicKey) return [];
+    return liveEvents
+      .filter((e) => e.kind === "payment" && e.from && e.to && e.successful)
+      .map((e) => {
+        const from = e.from as string;
+        const to = e.to as string;
+        return {
+          id: e.pagingToken || e.id,
+          hash: e.txHash,
+          direction: from === publicKey ? "sent" : "received",
+          assetCode: e.assetCode ?? "native",
+          assetIssuer: e.assetIssuer,
+          amount: e.amount ?? "0",
+          counterparty: from === publicKey ? to : from,
+          createdAt: e.createdAt,
+          memo: e.memo,
+          successful: e.successful,
+        } satisfies HistoryEntry;
+      });
+  }, [liveEvents, publicKey]);
+
+  const merged = useMemo(() => {
+    const seen = new Set(entries.map((entry) => entry.id));
+    const extra = liveEntries.filter((entry) => !seen.has(entry.id));
+    return [...extra, ...entries].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [entries, liveEntries]);
+
   if (!publicKey) return null;
   const groups = groupHistoryEntries(entries);
 
@@ -54,7 +87,7 @@ export function HistoryList() {
     <Card>
       <CardTitle>Activity</CardTitle>
       {error && <p className="mb-3 text-sm text-danger">{error}</p>}
-      {entries.length === 0 && !loading && !error ? (
+      {merged.length === 0 && !loading && !error ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
       ) : (
         <div className="flex flex-col gap-5">
@@ -134,7 +167,7 @@ export function HistoryList() {
           </Button>
         </div>
       )}
-      {loading && entries.length === 0 && (
+      {loading && merged.length === 0 && (
         <p className="mt-2 text-center text-xs text-dim">Loading activity…</p>
       )}
     </Card>

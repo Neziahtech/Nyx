@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
+import { Badge } from "./ui/Badge";
 import { Dialog } from "./ui/Dialog";
 import { stellarConfig } from "../lib/stellar/config";
 import { RpcHealthBadge } from "./RpcHealthBadge";

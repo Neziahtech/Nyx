@@ -31,6 +31,7 @@ in [docs/adr/README.md](adr/README.md); new ones start from the
 │   config.ts     network/env selection              │
 │   client.ts     Horizon server + request policy    │
 │   account.ts    load account, balances, reserves   │
+│   watcher.ts    live cursor watcher + reconcile     │
 │   payments.ts   send-tx building, history paging   │
 │   trustlines.ts changeTrust building               │
 │   streampay.ts  read-only StreamPay stream viewer  │
