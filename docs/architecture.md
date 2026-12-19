@@ -108,6 +108,17 @@ tamper rejection, and absence of plaintext in the blob; `session.ts` tests
 cover lock/clear semantics and the inactivity timer with fake timers.
 Manual testnet steps live in `docs/testing-checklist.md`.
 
+## Multi-account model (proposed)
+
+The single-account assumption is inventoried and a multi-account model is
+designed in [ADR 0003](adr/0003-multi-account-model.md): one password unlocks
+one encrypted vault of accounts keyed by public key, labels are display-only
+with fingerprint confirmation, switching is guarded mid-send, and a v2
+storage migration/rollback outline is proposed for maintainer implementation.
+`components/WalletProvider.tsx`, `components/Header.tsx`, and the send /
+receive / trustline flows are the main UI seams; `lib/wallet/keystore.ts` and
+`lib/wallet/session.ts` remain maintainer-only.
+
 ## ADR — StreamPay companion is read-only; claiming is maintainer work
 
 - **Status:** accepted (Wave 12, issue #40)
