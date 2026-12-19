@@ -311,11 +311,14 @@ describe("Horizon error mapping for trustline failures", () => {
     expect(describeSubmitError(withOps(["op_no_trust_line"]))).toMatch(
       /does not have a trustline/
     );
+    expect(describeSubmitError(withOps(["op_no_trust"]))).toMatch(
+      /does not have a trustline/
+    );
     expect(describeSubmitError(withOps(["op_line_full"]))).toMatch(/limit.*full/);
   });
 
   it("maps unauthorized / malformed operation rejections", () => {
-    expect(describeSubmitError(withOps(["op_no_trust"]))).toMatch(/not authorized/);
+    expect(describeSubmitError(withOps(["op_not_authorized"]))).toMatch(/not authorized/);
     expect(describeSubmitError(withOps(["op_malformed"]))).toMatch(/malformed/);
   });
 
