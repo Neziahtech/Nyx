@@ -378,3 +378,22 @@ Adding a component test: create `tests/components/<name>.test.tsx` with
 `// @vitest-environment jsdom` on line 1, mock `WalletProvider` (and any
 Horizon module) with `vi.mock` + a mutable state object, render via
 `createHarness()`, and assert on roles/labels/text.
+
+## 22. Display preferences (issue #147)
+
+- [ ] Dashboard and Status show the Display card. Pick Large text and
+      Compact density, reload: both choices stick on dashboard, send,
+      receive, trustlines, unlock, and history, with no flash of the
+      default size on reload.
+- [ ] Large text + Comfortable at 320px wide: no horizontal scroll,
+      addresses wrap with copy still reachable, primary actions reachable.
+      Repeat with browser zoom at 200% and a long asset code.
+- [ ] Compact density: buttons, inputs, and radio rows stay at least
+      44px tall; Tab through dashboard and send at the largest setting
+      and confirm the focus ring is always visible.
+- [ ] Corrupt `nyx.display-preferences.v1` in localStorage (bad JSON,
+      then a wrong version): reload falls back to default text and
+      comfortable density. Clearing site data resets the same way and
+      never changes lock/session state.
+- [ ] Lock the wallet with Large text set: unlock screen uses the large
+      text and shows no wallet content beyond the stored account hint.

@@ -5,12 +5,55 @@
 /* Nyx base styles: soft, clean, light — white base with a faint rose accent. */
 :root {
   color-scheme: light;
+  /* Display preferences (lib/display-preferences.ts). Comfortable density
+     and default text are the baseline; the data attributes on <html>
+     override the variables below. Compact never drops a touch target
+     under 44px: --nyx-control-min-height stays 2.75rem in both densities. */
+  --nyx-card-padding: 1.25rem;
+  --nyx-control-pad-y: 0.625rem;
+  --nyx-control-pad-x: 1rem;
+  --nyx-control-min-height: 2.75rem;
+  --nyx-list-gap: 1.25rem;
+}
+
+html[data-text-size="large"] {
+  /* 18px root: rem-based text and spacing scale together, so layouts
+     reflow instead of clipping at 320px. */
+  font-size: 112.5%;
+}
+
+html[data-density="compact"] {
+  --nyx-card-padding: 0.875rem;
+  --nyx-control-pad-y: 0.375rem;
+  --nyx-control-pad-x: 0.75rem;
+  --nyx-list-gap: 0.75rem;
 }
 
 body {
   @apply bg-blush-50 text-ink antialiased;
+  overflow-x: clip;
 }
 
 * {
   @apply border-blush-200;
+}
+
+/* Long addresses and asset codes wrap instead of pushing the page wide. */
+.font-mono {
+  overflow-wrap: anywhere;
+}
+
+/* Keyboard focus stays visible at every text size and density. */
+:focus-visible {
+  outline: 2px solid theme(colors.blush.500);
+  outline-offset: 2px;
+}
+
+/* Links are touch targets too. Compact density tightens spacing, never
+   the 44px minimum height. */
+a[href],
+select {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--nyx-control-min-height);
 }
