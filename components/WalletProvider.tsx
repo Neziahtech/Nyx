@@ -34,7 +34,11 @@ import {
 import { logoutWallet } from "../lib/wallet/wallet";
 import { inspectStoredWallet } from "../lib/wallet/storage";
 import { friendlyErrorMessage } from "../lib/errors";
-import { resolveLockReason, type LockReason } from "../lib/auto-lock-ui";
+import {
+  clearAccountLabel as clearStoredAccountLabel,
+  loadAccountLabel,
+  saveAccountLabel,
+} from "../lib/account-label";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -54,6 +58,10 @@ interface WalletContextValue {
   account: AccountRecord | null;
   balances: Balance[];
   reserve: ReserveInfo | null;
+  /** Optional device-local nickname, always alongside the public address. */
+  accountLabel: string | null;
+  setAccountLabel: (label: string) => void;
+  clearAccountLabel: () => void;
   /** The account has no on-chain record yet (needs funding). */
   notFunded: boolean;
   status: AccountStatus;
@@ -77,6 +85,7 @@ const WalletContext = createContext<WalletContextValue | null>(null);
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [walletStatus, setWalletStatus] = useState<WalletStatus>("checking");
   const [publicKey, setPublicKey] = useState<string | null>(null);
+  const [accountLabel, setAccountLabelState] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountRecord | null>(null);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [reserve, setReserve] = useState<ReserveInfo | null>(null);
@@ -183,11 +192,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const key = sessionPublicKey();
       if (key) {
         setPublicKey(key);
+        setAccountLabelState(loadAccountLabel(key));
         keyRef.current = key;
         void refresh(key);
       }
     } else {
       setPublicKey(null);
+      setAccountLabelState(null);
       keyRef.current = null;
       clearAccountState();
     }
@@ -218,8 +229,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     logoutWallet();
     setWalletStatus("none");
     setPublicKey(null);
+    setAccountLabelState(null);
+    clearStoredAccountLabel();
     clearAccountState();
   }, [clearAccountState]);
+
+  const setAccountLabel = useCallback((label: string) => {
+    const key = keyRef.current;
+    if (!key) return;
+    setAccountLabelState(saveAccountLabel(key, label));
+  }, []);
+
+  const clearAccountLabel = useCallback(() => {
+    clearStoredAccountLabel();
+    setAccountLabelState(null);
+  }, []);
 
   const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
     // Throws WalletLockedError if the session auto-locked mid-form; the gate
@@ -231,6 +255,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       publicKey,
+      accountLabel,
+      setAccountLabel,
+      clearAccountLabel,
       walletStatus,
       account,
       balances,
@@ -248,6 +275,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }),
     [
       publicKey,
+      accountLabel,
+      setAccountLabel,
+      clearAccountLabel,
       walletStatus,
       account,
       balances,
