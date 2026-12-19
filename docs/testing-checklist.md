@@ -371,6 +371,86 @@ loading/empty/error/rows/pagination/async-after-unmount; WalletGate
 checking/locked/none/unlocked/public-path, auto-lock transition with no
 protected flash.
 
+## 22. Accessibility: reduced motion, forced colors, focus (issue #143)
+
+Automated coverage: `tests/anchor-ledger.test.ts` and
+`tests/soroban-events.test.ts` cover the new data logic, not the CSS. The
+checks below are the visual/manual pass every future UI PR must run.
+Emulate both media features in DevTools → Rendering before starting.
+
+- [ ] **Reduced motion** (`prefers-reduced-motion: reduce`): no transition or
+      animation runs. Loading and status changes stay visible as text (for
+      example "Encrypting your wallet…", "Reading events…", "Checking
+      metadata…"); nothing important is conveyed by motion alone.
+- [ ] **Forced colors** (`forced-colors: active`): buttons keep a visible
+      border in system colours and primary/secondary/danger/ghost styles stay
+      distinguishable; disabled controls read as disabled text.
+- [ ] Forced colors: inputs keep an edge; an invalid input uses a thicker
+      dashed edge and its `role="alert"` text; disabled inputs read grey.
+- [ ] Forced colors: badge tones stay distinguishable by border style
+      (double = success, dashed = danger, dotted = neutral), never by
+      background colour alone.
+- [ ] Forced colors: cards keep an edge without their shadow; the current
+      navigation tab (`aria-current="page"`) shows an outline and underline.
+- [ ] **Keyboard focus**: Tab through every page. Every button, link, input,
+      select, textarea, and dialog control shows the standard
+      `--nyx-focus-ring` outline with the light halo. A mouse click on the
+      same controls does **not** show the ring.
+- [ ] Focus ring is visible on `blush-500` primary buttons (the halo keeps it
+      off the button fill) and on links inside blush-100 surfaces.
+- [ ] **320px width / 200% zoom**: scoped primitives (Button, Input, Card,
+      Badge, Dialog and the two new panels) cause no horizontal page scroll
+      and no clipped text; long contract ids, hashes, and base64 values wrap.
+- [ ] Dialog: Esc, backdrop, and focus cycling still work with reduced motion
+      and forced colors on.
+
+## 23. Contract event viewer (issue #131, read-only)
+
+Automated: `tests/soroban-events.test.ts` (cursor paging + de-duplication,
+termination, malformed topic/value isolation, i128 beyond float53,
+start-ledger retention guidance, rate-limit backoff budget, topic filter,
+empty-state copy, freshness copy).
+
+- [ ] Contracts page → enter a valid C-address with a known event history →
+      events show ledger, ledger time, contract, topics, and value. Freshness
+      shows the latest ledger and its close time.
+- [ ] **Load more** appends older events with no duplicates and hides itself
+      at the end of the server's range.
+- [ ] A contract with no events in range shows the retention explanation,
+      distinct from an invalid C-address (inline field error, no request).
+- [ ] A start ledger older than the RPC retention window shows the specific
+      "older than the RPC server's retention window" guidance, not a generic
+      failure.
+- [ ] An event with an undecodable topic or value shows "could not decode"
+      and its raw base64, while other events render normally.
+- [ ] A large i128 value (beyond 2^53) displays exactly, never rounded.
+- [ ] Nothing on this panel signs or submits a transaction.
+
+## 24. Local anchor ledger (issue #126)
+
+Automated: `tests/anchor-ledger.test.ts` (JSON/CSV round-trip, CSV escaping,
+composite-key de-duplication, import conflicts and idempotence, record guard,
+corruption fallback, quota reporting, reconciliation states, completion rule).
+
+- [ ] Anchors page → export JSON and CSV with at least one record. Re-import
+      the JSON: the report says duplicates skipped and the records do not
+      change.
+- [ ] A record with a comma, quote, or newline in its anchor name exports as
+      a correctly quoted CSV cell; amounts keep 7 decimal places and pending
+      records export an empty amount cell, not zero.
+- [ ] Import a JSON file that has a token/secret/memo/KYC-shaped field → that
+      record is rejected with a visible reason; valid records in the file
+      still import.
+- [ ] Import the same file twice → idempotent, reported as duplicates.
+- [ ] Reconcile with a wallet that has Horizon payments: matched rows show
+      the Horizon hash; amount mismatch, anchor-record-not-on-chain, and
+      waiting-for-hash rows each explain themselves in plain language.
+- [ ] A record whose anchor status says completed but has no on-chain hash is
+      **not** shown complete; only "I checked this outside Nyx" marks the
+      acknowledgement state, labelled as not on-chain proof.
+- [ ] Quota exhaustion (fill localStorage or mock it) shows the export prompt
+      instead of losing records silently.
+
 Verified during development: deliberately breaking a validation rule
 (memo limit 28 → 2800 bytes) made the SendForm memo test fail; reverted.
 

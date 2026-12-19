@@ -5,6 +5,11 @@
 /* Nyx base styles: soft, clean, light — white base with a faint rose accent. */
 :root {
   color-scheme: light;
+  /* Standard focus ring token (blush-700). Meets 3:1 against blush-50…300
+     surfaces and stays visible on blush-500 primary buttons thanks to the
+     offset and the light halo. */
+  --nyx-focus-ring: #a63b49;
+  --nyx-focus-halo: #fffbfb;
 }
 
 body {
@@ -13,4 +18,129 @@ body {
 
 * {
   @apply border-blush-200;
+}
+
+/*
+ * Standard keyboard focus ring for every interactive element.
+ * :focus-visible keeps it off mouse/touch clicks. The halo sits between the
+ * element and the offset outline so the ring stays visible on any surface,
+ * including blush-500 primary buttons.
+ */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--nyx-focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--nyx-focus-halo);
+}
+
+/* Non-essential motion: honour the OS reduced-motion preference globally. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Loading/status indicators rely on text, so no motion is needed at all. */
+  [data-motion="essential"] {
+    animation: none !important;
+  }
+}
+
+/*
+ * Windows forced-colors (High Contrast) mode.
+ * Background colours collapse to Canvas, so every primitive needs a border
+ * or outline in system colours. No state may rely on background alone.
+ */
+@media (forced-colors: active) {
+  :root {
+    --nyx-focus-ring: Highlight;
+    --nyx-focus-halo: Canvas;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+
+  /* Cards keep a visible edge without their shadow. */
+  .nyx-card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  /* Buttons keep their shape and difference between variants. */
+  .nyx-button {
+    border: 1px solid ButtonText;
+    color: ButtonText;
+  }
+  .nyx-button[data-variant="primary"] {
+    border-width: 2px;
+  }
+  .nyx-button[data-variant="secondary"] {
+    border-style: solid;
+  }
+  .nyx-button[data-variant="danger"] {
+    border-style: dashed;
+    border-color: CanvasText;
+  }
+  .nyx-button[data-variant="ghost"] {
+    border-style: dotted;
+  }
+  .nyx-button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  /* Inputs: edge, invalid and disabled states stay distinguishable. */
+  .nyx-input {
+    border: 1px solid CanvasText;
+    color: CanvasText;
+  }
+  .nyx-input[aria-invalid="true"] {
+    border-width: 2px;
+    border-style: dashed;
+  }
+  .nyx-input:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  /* Badge tones: each tone gets a different border style, so tone is not
+     conveyed by background colour alone. */
+  .nyx-badge {
+    border: 1px solid CanvasText;
+    color: CanvasText;
+  }
+  .nyx-badge[data-tone="success"] {
+    border-width: 3px;
+    border-style: double;
+  }
+  .nyx-badge[data-tone="danger"] {
+    border-style: dashed;
+  }
+  .nyx-badge[data-tone="neutral"] {
+    border-style: dotted;
+  }
+
+  /* Selected navigation / current item: outline, not just a highlight. */
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+    text-decoration: underline;
+  }
 }

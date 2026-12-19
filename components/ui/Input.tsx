@@ -1,6 +1,6 @@
 import { forwardRef, type InputHTMLAttributes } from "react";
 
-/** Labelled text input with blush focus ring and inline error support. */
+/** Labelled text input with the standard focus ring and inline error support. */
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
   error?: string;
@@ -15,7 +15,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const errorId = `${inputId}-error`;
   const hintId = `${inputId}-hint`;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <label htmlFor={inputId} className="text-sm font-medium text-ink">
         {label}
       </label>
@@ -24,7 +24,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         ref={ref}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : hint ? hintId : undefined}
-        className={`rounded-xl border bg-white px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-dim/60 focus:ring-2 focus:ring-blush-400 ${
+        className={`nyx-input min-w-0 rounded-xl border bg-white px-3 py-2 text-sm text-ink transition-colors placeholder:text-dim/60 ${
           error ? "border-danger" : "border-blush-200"
         } ${className}`}
         {...rest}

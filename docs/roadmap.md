@@ -54,6 +54,9 @@ Planned approach:
   10s minimum-interval rule).
 - **SEP-6 API flow** for anchors without interactive UIs, with typed
   client in `lib/anchors/sep6.ts`.
+- **KYC privacy gate**: any SEP-12 KYC exchange follows
+  [ADR 0005](adr/0005-sep12-kyc-privacy.md) (proposed: SEP-24 hosted KYC
+  only). No KYC field value is stored, logged, or exported by Nyx.
 - **Local state**: off-ramp transactions surface in the existing history
   list via a `statusSource: "anchor"` extension of `HistoryEntry`, kept
   separate from on-chain rows so the explorer link semantics stay honest.

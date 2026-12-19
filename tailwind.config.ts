@@ -36,6 +36,13 @@ const config: Config = {
       boxShadow: {
         card: "0 1px 2px 0 rgb(43 31 33 / 0.04)",
       },
+      // Standard keyboard focus ring token (see app/globals.css).
+      ringColor: {
+        focus: "var(--nyx-focus-ring)",
+      },
+      ringOffsetColor: {
+        focus: "var(--nyx-focus-halo)",
+      },
     },
   },
   plugins: [],
