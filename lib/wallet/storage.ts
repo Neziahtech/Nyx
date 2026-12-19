@@ -13,6 +13,24 @@ import { KEYSTORE_VERSION, type EncryptedKeystore } from "./keystore";
 /** localStorage key holding the encrypted wallet blob. */
 export const KEYSTORE_STORAGE_KEY = "nyx.keystore.v1";
 
+/**
+ * Prefix shared by every keystore-related key. Nyx v1 stores exactly one key
+ * (`nyx.keystore.v1`); there is no separate metadata key. Fixtures and future
+ * migrations use this prefix to detect sibling keys without touching them.
+ */
+export const KEYSTORE_STORAGE_PREFIX = "nyx.keystore.";
+
+/** Why a stored value could not be read as the current keystore format. */
+export type DamagedKeystoreReason =
+  "invalid-json" | "invalid-shape" | "unsupported-version" | "newer-version";
+
+/** Result of inspecting localStorage without throwing. */
+export type StoredWalletState =
+  | { state: "missing" }
+  | { state: "valid"; keystore: EncryptedKeystore }
+  | { state: "damaged"; reason: DamagedKeystoreReason }
+  | { state: "unavailable" };
+
 /** Thrown when a stored blob exists but is not readable wallet data. */
 export class KeystoreCorruptedError extends Error {
   constructor() {
@@ -73,6 +91,48 @@ function storage(): Storage {
 export function saveKeystore(keystore: EncryptedKeystore): void {
   if (!isKeystoreShape(keystore)) throw new KeystoreCorruptedError();
   storage().setItem(KEYSTORE_STORAGE_KEY, JSON.stringify(keystore));
+}
+
+/**
+ * Classify the stored wallet without throwing, for UI routing and recovery.
+ *
+ * The goal is to tell "no wallet" apart from "locked wallet" and "damaged
+ * wallet" (including data written by a newer schema), and to survive a
+ * browser that throws on localStorage access (private mode). It never
+ * modifies or deletes anything.
+ */
+export function inspectStoredWallet(): StoredWalletState {
+  let raw: string | null;
+  try {
+    raw = storage().getItem(KEYSTORE_STORAGE_KEY);
+  } catch {
+    return { state: "unavailable" };
+  }
+  if (raw === null) return { state: "missing" };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { state: "damaged", reason: "invalid-json" };
+  }
+
+  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    const version = (parsed as Record<string, unknown>).version;
+    if (typeof version === "number" && Number.isFinite(version)) {
+      if (version > KEYSTORE_VERSION) {
+        return { state: "damaged", reason: "newer-version" };
+      }
+      if (version !== KEYSTORE_VERSION) {
+        return { state: "damaged", reason: "unsupported-version" };
+      }
+    }
+  }
+
+  if (!isKeystoreShape(parsed)) {
+    return { state: "damaged", reason: "invalid-shape" };
+  }
+  return { state: "valid", keystore: parsed };
 }
 
 /**

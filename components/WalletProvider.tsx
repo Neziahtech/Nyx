@@ -31,7 +31,8 @@ import {
   startSessionWatchers,
   subscribeSession,
 } from "../lib/wallet/session";
-import { logoutWallet, walletStored } from "../lib/wallet/wallet";
+import { logoutWallet } from "../lib/wallet/wallet";
+import { inspectStoredWallet } from "../lib/wallet/storage";
 import { friendlyErrorMessage } from "../lib/errors";
 import {
   clearAccountLabel as clearStoredAccountLabel,
@@ -43,7 +44,8 @@ import {
  * Where the self-custody wallet is in its lifecycle, independent of the
  * Horizon account state. The gate in `WalletGate` routes on this value.
  */
-type WalletStatus = "checking" | "none" | "locked" | "unlocked";
+export type WalletStatus =
+  "checking" | "none" | "locked" | "unlocked" | "damaged" | "unavailable";
 
 /** Horizon/account state shown on the dashboard once unlocked. */
 type AccountStatus = "loading" | "ready" | "error";
@@ -66,6 +68,8 @@ interface WalletContextValue {
   fetchedAt: number | null;
   /** Plain-language, redacted error for the UI (see lib/errors.ts). */
   error: string | null;
+  /** Why the last lock happened, for /unlock copy (UI-observable only). */
+  lockReason: LockReason | null;
   /** Lock the session now; the gate routes to /unlock. */
   lock: () => void;
   /** Erase the stored wallet and lock. UI must confirm the backup first. */
@@ -89,7 +93,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AccountStatus>("loading");
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lockReason, setLockReason] = useState<LockReason | null>(null);
   const keyRef = useRef<string | null>(null);
+  const previousStatusRef = useRef<WalletStatus>("checking");
+  const manualLockRef = useRef(false);
   // eslint-disable-next-line react-hooks/refs -- mirror of publicKey for use inside callbacks
   keyRef.current = publicKey;
 
@@ -100,9 +107,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   /** Recompute lifecycle status from the keystore + session singletons. */
   const readWalletStatus = useCallback((): WalletStatus => {
-    if (!walletStored()) return "none";
-    if (!isUnlocked()) return "locked";
-    return "unlocked";
+    try {
+      const stored = inspectStoredWallet();
+      if (stored.state === "missing") return "none";
+      if (stored.state === "damaged") return "damaged";
+      if (stored.state === "unavailable") return "unavailable";
+      return isUnlocked() ? "unlocked" : "locked";
+    } catch {
+      // A browser that throws on storage access must not crash the app.
+      return "unavailable";
+    }
   }, []);
 
   const refresh = useCallback(
@@ -162,6 +176,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
    */
   const syncFromSession = useCallback(() => {
     const next = readWalletStatus();
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = next;
+    if (next === "unlocked") {
+      manualLockRef.current = false;
+      setLockReason(null);
+    } else if (previous === "unlocked" && next === "locked") {
+      const tabHidden =
+        typeof document !== "undefined" && document.visibilityState === "hidden";
+      setLockReason(resolveLockReason({ manual: manualLockRef.current, tabHidden }));
+      manualLockRef.current = false;
+    }
     setWalletStatus(next);
     if (next === "unlocked") {
       const key = sessionPublicKey();
@@ -194,10 +219,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const lock = useCallback(() => {
+    manualLockRef.current = true;
     lockSession();
   }, []);
 
   const logout = useCallback(() => {
+    manualLockRef.current = false;
+    setLockReason(null);
     logoutWallet();
     setWalletStatus("none");
     setPublicKey(null);
@@ -238,6 +266,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       fetchedAt,
       error,
+      lockReason,
       lock,
       logout,
       refresh,
@@ -257,6 +286,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       fetchedAt,
       error,
+      lockReason,
       lock,
       logout,
       refresh,

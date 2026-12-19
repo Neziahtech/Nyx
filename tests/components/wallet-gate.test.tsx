@@ -66,6 +66,20 @@ describe("WalletGate", () => {
     expect(replace).toHaveBeenCalledWith("/create");
   });
 
+  it("damaged wallet renders nothing protected and routes to recovery on /unlock", async () => {
+    walletStatus = "damaged";
+    await renderGate();
+    expect(h.text()).not.toContain(PROTECTED);
+    expect(replace).toHaveBeenCalledWith("/unlock");
+  });
+
+  it("unavailable storage renders nothing protected and routes to /unlock", async () => {
+    walletStatus = "unavailable";
+    await renderGate();
+    expect(h.text()).not.toContain(PROTECTED);
+    expect(replace).toHaveBeenCalledWith("/unlock");
+  });
+
   it("unlocked renders children; auto-lock removes them without flash", async () => {
     walletStatus = "unlocked";
     await renderGate();
@@ -86,6 +100,14 @@ describe("WalletGate", () => {
   it("public paths render while locked (create/unlock screens)", async () => {
     walletStatus = "locked";
     pathname = "/unlock";
+    await renderGate();
+    expect(h.text()).toContain(PROTECTED);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("status/help stays public while locked for anti-phishing guidance", async () => {
+    walletStatus = "locked";
+    pathname = "/status";
     await renderGate();
     expect(h.text()).toContain(PROTECTED);
     expect(replace).not.toHaveBeenCalled();

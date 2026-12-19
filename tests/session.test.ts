@@ -102,6 +102,15 @@ describe("inactivity auto-lock", () => {
     expect(() => touchSession()).not.toThrow();
     expect(isUnlocked()).toBe(false);
   });
+
+  it("keeps the 5-minute schedule through the UI warning window", () => {
+    // UI-observable only: the 30s warning window does not move the lock.
+    unlockSession(SOURCE_KEYS.secret());
+    vi.advanceTimersByTime(INACTIVITY_TIMEOUT_MS - 30_000);
+    expect(isUnlocked()).toBe(true);
+    vi.advanceTimersByTime(30_000);
+    expect(isUnlocked()).toBe(false);
+  });
 });
 
 describe("subscribeSession", () => {

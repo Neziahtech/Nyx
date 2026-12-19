@@ -378,3 +378,100 @@ Adding a component test: create `tests/components/<name>.test.tsx` with
 `// @vitest-environment jsdom` on line 1, mock `WalletProvider` (and any
 Horizon module) with `vi.mock` + a mutable state object, render via
 `createHarness()`, and assert on roles/labels/text.
+
+## 22. Corrupted and partially-migrated storage recovery (issue #33)
+
+Automated coverage is `tests/recovery.test.ts` (fixture matrix, quota, private
+mode, concurrent tabs, downgrade, migration rehearsal) and
+`tests/components/recovery-ui.test.tsx` (wallet status mapping, `/unlock`
+recovery cards, `/create` overwrite confirmation). Fixtures live in
+`tests/fixtures/storage-fixtures.ts` and contain no real secrets. See
+[docs/recovery.md](recovery.md) for the state map and repair UX spec.
+
+- [ ] DevTools → Application → localStorage: confirm only
+      `nyx.keystore.v1` exists for a v1 wallet; note there is no metadata key.
+- [ ] Replace the value with truncated JSON, reload `/unlock` → "Wallet data
+      is damaged" card, not a blank screen and not `/create`; the replace
+      button stays disabled until the acknowledgement is ticked; DevTools
+      still shows the same damaged value after the page loads.
+- [ ] Replace the value with `{"version":2,...}` → newer-version copy and no
+      password prompt; open `/create` → create/import stay disabled until the
+      acknowledgement is ticked, and "Go to recovery" returns to `/unlock`.
+- [ ] Remove `nyx.keystore.v1` → `/unlock` redirects to `/create` (clean no
+      wallet). Clear/deny site storage (private mode or blocked storage) →
+      "Wallet storage is unavailable", distinct from no wallet and damaged.
+- [ ] Fill `/create` while a locked wallet exists: the acknowledgement
+      checkbox is required before create/import; no stored value changes
+      until a wallet is actually finalized.
+- [ ] Confirm a damaged/valid blob with a sibling `nyx.keystore.v2` or
+      `nyx.keystore.meta` key: v1 saves/deletes never remove the sibling key.
+- [ ] Manual worst-three notes from docs/recovery.md recorded in the PR with
+      browser profile and screenshots.
+
+## 23. Anti-phishing cues and copy checklist (issue #23)
+
+Automated coverage is `tests/components/anti-phishing.test.tsx` (origin and
+network context, unlock/create notices, password-prompt copy, public
+`/status` help section, locked-state privacy). Design rationale and rejected
+ideas are in [docs/security.md](security.md#anti-phishing-cues-and-origin-awareness-issue-23).
+
+- [ ] Every screen shows the current origin in the network banner; reload
+      on `/unlock` and `/create` and confirm the origin matches the address bar.
+- [ ] Unlock screen carries the origin/bookmark/password-manager reminder
+      without blocking the password field or Unlock button.
+- [ ] Create screen carries the reminder on every step; create/import still
+      work on a clean profile.
+- [ ] Every password field states why Nyx asks and that support will never
+      ask for the password or secret key: unlock password, create password,
+      confirm password, and import secret-key field.
+- [ ] Header has a **Verify site** link; `/status` help is readable while
+      locked and shows no account address, balances, or secret.
+- [ ] Help covers bookmarks, password managers bound to the origin,
+      shortened/redirected links, PWA installed from a clone origin, what to
+      do after entering a password on a suspect site (create fresh wallet,
+      move funds, treat old key as burned), and reporting clones without
+      sharing secrets.
+- [ ] Copy review: no text claims a badge, logo, or in-page message proves
+      the site is genuine; no cue implies testnet branding guarantees
+      mainnet safety; cues use text, not colour alone.
+- [ ] Locked-state review: `/unlock` shows only the existing short stored
+      address; reports clone via GitHub private vulnerability reporting
+      (`https://github.com/NoctraHQ/Nyx/security`).
+
+## 24. Auto-lock warning and locked reason (issue #19)
+
+Automated coverage is `tests/auto-lock-ui.test.ts`,
+`tests/components/auto-lock-warning.test.tsx`,
+`tests/components/lock-reason-provider.test.tsx`, and the UI-observable
+schedule check in `tests/session.test.ts`. Audit, design, and the proposed
+session interface are in [docs/auto-lock.md](auto-lock.md). Session internals
+and the 5-minute timeout are unchanged.
+
+- [ ] Unlock the wallet and leave `/send` and `/trustlines` untouched. At
+      about 4:30 a non-modal card appears bottom-centre: "Automatic lock in
+      30s" with "Any click or key press resets the timer" and the
+      unsent-input warning. It does not steal focus or block the form.
+- [ ] Click or type before the countdown ends: the warning disappears and
+      the session stays unlocked for another ~5 minutes. The warning itself
+      never extends the session (no extend button by default).
+- [ ] Let the countdown finish: the session locks at 5 minutes even while
+      the warning is visible; `/unlock` shows "Locked after 5 minutes
+      without activity" (or the manual/background reason as applicable).
+- [ ] Press **Lock** from the Header: `/unlock` shows "You locked this
+      wallet" and explains the stored wallet remains and form input was not
+      saved.
+- [ ] Hide the tab, wait past 5 minutes, then refocus: `/unlock` shows
+      "Locked after inactivity in a background tab" and says background
+      time counts. Reloading `/unlock` directly shows no invented reason.
+- [ ] Keyboard/screen-reader pass: tab to the password field after a lock
+      (focus is not stolen by the warning); the live region announces
+      "Automatic lock in 30 seconds" at the warning start and at 10s/5s/1s;
+      text (not colour) carries the message and there is no animation.
+- [ ] Change the system clock during the idle window: the warning still
+      appears 30s before the lock and the countdown stays sensible.
+- [ ] DevTools → Application → localStorage: starting a form and letting
+      auto-lock fire writes no password, secret key, amount, or signed
+      payload. Entries before opening `/send` remain unchanged.
+- [ ] PR notes/screenshots: idle path, hidden-tab path, and manual-lock path
+      recorded with browser profile and version (usability notes in
+      docs/auto-lock.md section 5).
