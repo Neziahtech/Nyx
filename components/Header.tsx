@@ -8,6 +8,7 @@ import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { stellarConfig } from "../lib/stellar/config";
+import { RpcHealthBadge } from "./RpcHealthBadge";
 
 const TABS = [
   { href: "/", label: "Dashboard" },
@@ -85,6 +86,7 @@ export function Header() {
           )}
         </div>
         <div className="flex items-center gap-3">
+          <RpcHealthBadge />
           <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600">
             {stellarConfig.name}
           </span>
