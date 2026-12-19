@@ -9,6 +9,7 @@ import { useWallet } from "./WalletProvider";
 import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import { friendlyErrorMessage } from "../lib/errors";
+import { formatAbsoluteHistoryTime, formatRelativeHistoryTime, groupHistoryEntries } from "../lib/history/grouping";
 
 /**
  * Recent payments and operations from Horizon, newest first, with
@@ -56,6 +57,8 @@ export function HistoryList() {
 
   if (!publicKey) return null;
 
+  const groups = groupHistoryEntries(entries);
+
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
@@ -63,44 +66,58 @@ export function HistoryList() {
       {entries.length === 0 && !loading && !error ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
       ) : (
-        <ul className="divide-y divide-blush-200">
-          {entries.map((entry) => (
-            <li key={entry.id} className="flex items-center justify-between gap-3 py-3">
-              <div className="min-w-0">
-                <p
-                  className={`truncate text-sm font-medium ${
-                    entry.direction === "received" ? "text-success" : "text-ink"
-                  }`}
-                >
-                  {entry.direction === "received" ? "+" : "−"}
-                  {entry.amount} {entry.assetCode === "native" ? "XLM" : entry.assetCode}
-                </p>
-                <p className="truncate text-xs text-dim">
-                  {entry.direction === "received" ? "from" : "to"}{" "}
-                  {entry.counterparty.slice(0, 6)}…{entry.counterparty.slice(-4)}
-                  {entry.memo ? ` · ${entry.memo}` : ""}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                <span className="text-xs text-dim">
-                  {new Date(entry.createdAt).toLocaleString()}
-                </span>
-                {!entry.successful ? (
-                  <Badge tone="danger">failed</Badge>
-                ) : (
-                  <a
-                    href={explorerTxUrl(entry.hash)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-medium text-blush-500 hover:text-blush-600"
-                  >
-                    view in explorer
-                  </a>
-                )}
-              </div>
-            </li>
+        <div className="flex flex-col gap-5">
+          {groups.map((group) => (
+            <section key={group.key} aria-labelledby={`history-group-${group.key}`}>
+              <h3
+                id={`history-group-${group.key}`}
+                className="mb-1 text-xs font-semibold uppercase tracking-wide text-dim"
+              >
+                {group.label}
+              </h3>
+              <ul className="divide-y divide-blush-200">
+                {group.entries.map((entry) => (
+                  <li key={entry.id} className="flex items-center justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <p className={`truncate text-sm font-medium ${entry.direction === "received" ? "text-success" : "text-ink"}`}>
+                        {entry.direction === "received" ? "+" : "−"}
+                        {entry.amount} {entry.assetCode === "native" ? "XLM" : entry.assetCode}
+                      </p>
+                      <p className="truncate text-xs text-dim">
+                        {entry.direction === "received" ? "from" : "to"}{" "}
+                        {entry.counterparty.slice(0, 6)}…{entry.counterparty.slice(-4)}
+                        {entry.memo ? ` · ${entry.memo}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <time
+                        dateTime={entry.createdAt}
+                        tabIndex={0}
+                        title={formatAbsoluteHistoryTime(entry.createdAt)}
+                        aria-label={formatAbsoluteHistoryTime(entry.createdAt)}
+                        className="text-xs text-dim"
+                      >
+                        {formatRelativeHistoryTime(entry.createdAt)}
+                      </time>
+                      {!entry.successful ? (
+                        <Badge tone="danger">failed</Badge>
+                      ) : (
+                        <a
+                          href={explorerTxUrl(entry.hash)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-medium text-blush-500 hover:text-blush-600"
+                        >
+                          view in explorer
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
       {cursor && (
         <div className="mt-4 text-center">
