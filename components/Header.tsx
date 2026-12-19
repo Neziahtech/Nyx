@@ -62,7 +62,7 @@ export function Header() {
 
   return (
     <header className="border-b border-blush-200 bg-white">
-      <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3">
+      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
         <div className="flex items-center gap-6">
           <Link href="/" className="text-xl font-bold tracking-tight text-blush-500">
             Nyx
@@ -97,7 +97,7 @@ export function Header() {
                   {accountLabel}
                 </span>
               )}
-              <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
+              <span className="hidden max-w-[10rem] truncate font-mono text-xs text-dim min-[420px]:block">
                 {publicKey.slice(0, 6)}…{publicKey.slice(-6)}
               </span>
               <Button variant="ghost" onClick={lock}>
@@ -117,7 +117,7 @@ export function Header() {
         </div>
       </div>
       {!isCreate && walletStatus === "unlocked" && (
-        <nav className="flex items-center gap-1 border-t border-blush-200 px-4 py-2 sm:hidden">
+        <nav className="flex items-center gap-1 overflow-x-auto border-t border-blush-200 px-4 py-2 sm:hidden">
           {TABS.map((tab) => (
             <Link
               key={tab.href}

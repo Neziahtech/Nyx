@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "../../components/ui/Button";
+import { DisplayPreferences } from "../../components/DisplayPreferences";
 import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
@@ -102,7 +103,8 @@ export default function StatusPage() {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-[var(--nyx-list-gap)]">
+      <DisplayPreferences />
       <Card>
         <CardTitle>Status</CardTitle>
         <p className="text-sm text-dim">
