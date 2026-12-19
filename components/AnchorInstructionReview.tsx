@@ -113,9 +113,7 @@ export function AnchorInstructionReview({
     acknowledged !== null &&
     acknowledged.key === instructionsKey &&
     acknowledged.warningCodes.length === currentWarningCodes.length &&
-    acknowledged.warningCodes.every(
-      (code, index) => code === currentWarningCodes[index]
-    );
+    acknowledged.warningCodes.every((code, index) => code === currentWarningCodes[index]);
   const handoffAllowed = isAnchorInstructionHandoffAllowed(review, {
     warningsAcknowledged,
     confirmedFields,
@@ -193,9 +191,7 @@ export function AnchorInstructionReview({
       <dl className="mt-4 space-y-4">
         <div>
           <dt className="text-xs font-medium text-dim">Destination account</dt>
-          <dd
-            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink"
-          >
+          <dd className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink">
             {instructions.destination || "Not provided"}
           </dd>
           {instructions.destination && (
@@ -213,9 +209,7 @@ export function AnchorInstructionReview({
           <dt className="text-xs font-medium text-dim">
             Memo{memoTypeDisplay ? ` (${memoTypeDisplay})` : ""}
           </dt>
-          <dd
-            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink [unicode-bidi:isolate]"
-          >
+          <dd className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink [unicode-bidi:isolate]">
             {memoDisplay}
           </dd>
           {hasMemo && typeof instructions.memo === "string" && (
@@ -231,19 +225,14 @@ export function AnchorInstructionReview({
         </div>
         <div>
           <dt className="text-xs font-medium text-dim">Amount</dt>
-          <dd
-            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink"
-          >
+          <dd className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink">
             {instructions.amount || "Not provided"} {instructions.assetCode}
           </dd>
         </div>
         <div>
           <dt className="text-xs font-medium text-dim">Asset issuer</dt>
-          <dd
-            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink"
-          >
-            {instructions.assetIssuer === undefined ||
-            instructions.assetIssuer === null
+          <dd className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink">
+            {instructions.assetIssuer === undefined || instructions.assetIssuer === null
               ? instructions.assetCode === "XLM"
                 ? "None (native asset)"
                 : "Not provided"

@@ -152,9 +152,9 @@ describe("validateAnchorInstructions: memo fixtures", () => {
 
   it("blocks direction-override characters in a text memo", () => {
     for (const hidden of ["\u202e", "\u202a", "\u2066", "\u2069", "\u200f", "\u061c"]) {
-      expect(
-        blockCodes({ ...validInstructions, memo: `ref${hidden}123` })
-      ).toContain("memo_text_direction_override");
+      expect(blockCodes({ ...validInstructions, memo: `ref${hidden}123` })).toContain(
+        "memo_text_direction_override"
+      );
     }
   });
 
@@ -396,9 +396,9 @@ describe("validateAnchorInstructions: expiry and eta fixtures", () => {
     expect(
       blockCodes({ ...validInstructions, expiresAt: "2026-12-17T13:00:00" })
     ).toContain("expiry_invalid");
-    expect(
-      blockCodes({ ...validInstructions, expiresAt: "2026-12-17" })
-    ).toContain("expiry_invalid");
+    expect(blockCodes({ ...validInstructions, expiresAt: "2026-12-17" })).toContain(
+      "expiry_invalid"
+    );
     expect(
       blockCodes({ ...validInstructions, expiresAt: "2026-12-17 13:00:00Z" })
     ).toContain("expiry_invalid");
@@ -573,9 +573,7 @@ describe("click-time handoff re-check", () => {
     );
     expect(attempt.allowed).toBe(false);
     expect(attempt.confirmed).toBeUndefined();
-    expect(attempt.review.findings.map((f) => f.code)).toContain(
-      "amount_over_spendable"
-    );
+    expect(attempt.review.findings.map((f) => f.code)).toContain("amount_over_spendable");
   });
 
   it("does not let an old acknowledgement cover a warning that appears later", () => {
