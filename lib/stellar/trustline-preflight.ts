@@ -1,6 +1,7 @@
 import { BASE_FEE } from "@stellar/stellar-sdk";
 
-import { PER_ENTRY_RESERVE_XLM, type Balance, type ReserveInfo } from "./account";
+import { type Balance, type ReserveInfo } from "./account";
+import { ESTIMATED_BASE_RESERVE_STROOPS } from "./reserves";
 import {
   isValidAssetCode,
   isValidIssuer,
@@ -20,7 +21,7 @@ import {
 export const FALLBACK_BASE_FEE_STROOPS = String(BASE_FEE || "100");
 
 /** Reserve delta for one new trustline sub-entry, as a decimal XLM string. */
-export const TRUSTLINE_RESERVE_XLM = String(PER_ENTRY_RESERVE_XLM);
+export const TRUSTLINE_RESERVE_XLM = stroopsToAmount(ESTIMATED_BASE_RESERVE_STROOPS);
 
 /** Age in milliseconds after which loaded account data is labelled stale. */
 export const STALE_ACCOUNT_MS = 60_000;
