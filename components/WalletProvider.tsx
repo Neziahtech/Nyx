@@ -31,14 +31,16 @@ import {
   startSessionWatchers,
   subscribeSession,
 } from "../lib/wallet/session";
-import { logoutWallet, walletStored } from "../lib/wallet/wallet";
+import { logoutWallet } from "../lib/wallet/wallet";
+import { inspectStoredWallet } from "../lib/wallet/storage";
 import { friendlyErrorMessage } from "../lib/errors";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
  * Horizon account state. The gate in `WalletGate` routes on this value.
  */
-type WalletStatus = "checking" | "none" | "locked" | "unlocked";
+export type WalletStatus =
+  "checking" | "none" | "locked" | "unlocked" | "damaged" | "unavailable";
 
 /** Horizon/account state shown on the dashboard once unlocked. */
 type AccountStatus = "loading" | "ready" | "error";
@@ -90,9 +92,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   /** Recompute lifecycle status from the keystore + session singletons. */
   const readWalletStatus = useCallback((): WalletStatus => {
-    if (!walletStored()) return "none";
-    if (!isUnlocked()) return "locked";
-    return "unlocked";
+    try {
+      const stored = inspectStoredWallet();
+      if (stored.state === "missing") return "none";
+      if (stored.state === "damaged") return "damaged";
+      if (stored.state === "unavailable") return "unavailable";
+      return isUnlocked() ? "unlocked" : "locked";
+    } catch {
+      // A browser that throws on storage access must not crash the app.
+      return "unavailable";
+    }
   }, []);
 
   const refresh = useCallback(

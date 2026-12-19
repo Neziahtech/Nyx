@@ -8,27 +8,46 @@ import { Card, CardTitle } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { useWallet } from "../../components/WalletProvider";
 import { INACTIVITY_TIMEOUT_MS } from "../../lib/wallet/session";
+import { KeystoreMissingError, unlockWithPassword } from "../../lib/wallet/wallet";
 import {
-  KeystoreMissingError,
-  storedPublicKey,
-  unlockWithPassword,
-} from "../../lib/wallet/wallet";
-import { KeystoreCorruptedError } from "../../lib/wallet/storage";
+  KeystoreCorruptedError,
+  inspectStoredWallet,
+  type DamagedKeystoreReason,
+  type StoredWalletState,
+} from "../../lib/wallet/storage";
 import { WalletPasswordError } from "../../lib/wallet/keystore";
 import { friendlyErrorMessage } from "../../lib/errors";
 
+/** What the unlock screen should render for the current storage state. */
+type ViewState =
+  | { kind: "checking" }
+  | { kind: "locked"; publicKey: string }
+  | { kind: "damaged"; reason: DamagedKeystoreReason }
+  | { kind: "unavailable" };
+
+function damagedCopy(reason: DamagedKeystoreReason): string {
+  if (reason === "newer-version") {
+    return "This browser holds a wallet saved by a newer version of Nyx. This build cannot read it. Open the same site with the newer build to unlock it.";
+  }
+  if (reason === "unsupported-version") {
+    return "This browser holds wallet data in a schema version this build does not support. It cannot be unlocked here.";
+  }
+  return "The stored wallet data is damaged and cannot be decrypted. This is not an empty browser profile — Nyx has not deleted anything.";
+}
+
 /**
  * Unlock screen: decrypts the stored wallet blob with the user's password
- * and opens an in-memory session. A wrong password and damaged data show
- * the same generic message. If no wallet exists here, the user is sent to
- * /create.
+ * and opens an in-memory session. A wrong password and tampered data show
+ * the same generic message. "No wallet", "locked wallet", "damaged wallet",
+ * and "storage unavailable" are distinct states; damaged data is never
+ * erased unless the user explicitly confirms replacing it.
  */
 export default function UnlockPage() {
   const router = useRouter();
   const { friendlyError } = useWallet();
 
-  const [publicKey, setPublicKey] = useState<string | null>(null);
-  const [corrupted, setCorrupted] = useState(false);
+  const [view, setView] = useState<ViewState>({ kind: "checking" });
+  const [replaceAcknowledged, setReplaceAcknowledged] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,22 +55,27 @@ export default function UnlockPage() {
   // Read the stored wallet's identity (never its key material) on mount.
   useEffect(() => {
     try {
-      const stored = storedPublicKey();
-      if (stored === null) {
+      const stored: StoredWalletState = inspectStoredWallet();
+      if (stored.state === "missing") {
         router.replace("/create");
         return;
       }
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage (external system) on mount
-      setPublicKey(stored);
-    } catch (e) {
-      if (e instanceof KeystoreCorruptedError || e instanceof KeystoreMissingError) {
-        setCorrupted(true);
+      if (stored.state === "damaged") {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage (external system) on mount
+        setView({ kind: "damaged", reason: stored.reason });
         return;
       }
+      if (stored.state === "unavailable") {
+        setView({ kind: "unavailable" });
+        return;
+      }
+      setView({ kind: "locked", publicKey: stored.keystore.publicKey });
+    } catch (e) {
       console.error(friendlyErrorMessage(e));
-      setError(friendlyError(e));
+      // Unknown storage access failure: do not crash or treat as no wallet.
+      setView({ kind: "unavailable" });
     }
-  }, [router, friendlyError]);
+  }, [router]);
 
   const minutes = Math.round(INACTIVITY_TIMEOUT_MS / 60_000);
 
@@ -65,11 +89,20 @@ export default function UnlockPage() {
       router.replace("/");
     } catch (e) {
       console.error(friendlyErrorMessage(e));
+      if (e instanceof KeystoreCorruptedError) {
+        const stored = inspectStoredWallet();
+        setView(
+          stored.state === "damaged"
+            ? { kind: "damaged", reason: stored.reason }
+            : { kind: "damaged", reason: "invalid-shape" }
+        );
+        return;
+      }
       // WalletPasswordError already carries a generic, non-revealing message.
       setError(
         e instanceof WalletPasswordError
           ? e.message
-          : e instanceof KeystoreCorruptedError || e instanceof KeystoreMissingError
+          : e instanceof KeystoreMissingError
             ? e.message
             : friendlyError(e)
       );
@@ -78,33 +111,85 @@ export default function UnlockPage() {
     }
   };
 
-  if (corrupted) {
+  if (view.kind === "checking") {
     return (
       <Card className="mx-auto max-w-md">
-        <CardTitle>Wallet data unreadable</CardTitle>
+        <p role="status" className="text-sm text-dim">
+          Checking stored wallet…
+        </p>
+      </Card>
+    );
+  }
+
+  if (view.kind === "unavailable") {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardTitle>Wallet storage is unavailable</CardTitle>
         <p className="text-sm text-ink">
-          The stored wallet data is damaged and cannot be decrypted. If you have your
-          secret key backed up, you can create or import a fresh wallet — this replaces
-          the damaged data.
+          This browser is blocking site storage, so Nyx cannot read or save a wallet. This
+          is different from having no wallet: allow site storage for this origin, or leave
+          private browsing, then reload.
         </p>
         <div className="mt-4">
-          <Button onClick={() => router.replace("/create")}>Set up a wallet</Button>
+          <Button onClick={() => window.location.reload()}>Reload</Button>
         </div>
       </Card>
     );
   }
 
+  if (view.kind === "damaged") {
+    return (
+      <Card className="mx-auto max-w-md">
+        <CardTitle>Wallet data is damaged</CardTitle>
+        <div className="space-y-3 text-sm text-ink">
+          <p role="status">{damagedCopy(view.reason)}</p>
+          <p>
+            Your funds stay on-chain and are not affected by local storage damage. Nyx
+            cannot decrypt damaged data or recover your password.
+          </p>
+          <ul className="list-disc space-y-2 pl-5 text-dim">
+            <li>
+              <span className="text-ink">If you saved your secret key:</span> import it
+              into a new wallet. That replaces the damaged data in this browser.
+            </li>
+            <li>
+              <span className="text-ink">If you did not save your secret key:</span> do
+              not erase this browser profile. Keep it and ask for recovery help first.
+            </li>
+          </ul>
+        </div>
+        <label className="mt-4 flex items-start gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={replaceAcknowledged}
+            onChange={(e) => setReplaceAcknowledged(e.target.checked)}
+            className="mt-0.5 accent-blush-500"
+          />
+          I understand that setting up a new wallet replaces the damaged data in this
+          browser, and I have my secret key backup if I need it.
+        </label>
+        <div className="mt-4">
+          <Button
+            onClick={() => router.replace("/create")}
+            disabled={!replaceAcknowledged}
+          >
+            Replace damaged data and set up a wallet
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  const { publicKey } = view;
   return (
     <Card className="mx-auto max-w-md">
       <CardTitle>Unlock your wallet</CardTitle>
-      {publicKey && (
-        <p className="text-sm text-dim">
-          Stored account:{" "}
-          <span className="font-mono text-xs text-ink">
-            {publicKey.slice(0, 8)}…{publicKey.slice(-8)}
-          </span>
-        </p>
-      )}
+      <p className="text-sm text-dim">
+        Stored account:{" "}
+        <span className="font-mono text-xs text-ink">
+          {publicKey.slice(0, 8)}…{publicKey.slice(-8)}
+        </span>
+      </p>
       <div className="mt-4 flex flex-col gap-4">
         <Input
           label="Password"

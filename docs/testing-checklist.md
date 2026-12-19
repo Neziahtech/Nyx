@@ -378,3 +378,32 @@ Adding a component test: create `tests/components/<name>.test.tsx` with
 `// @vitest-environment jsdom` on line 1, mock `WalletProvider` (and any
 Horizon module) with `vi.mock` + a mutable state object, render via
 `createHarness()`, and assert on roles/labels/text.
+
+## 22. Corrupted and partially-migrated storage recovery (issue #33)
+
+Automated coverage is `tests/recovery.test.ts` (fixture matrix, quota, private
+mode, concurrent tabs, downgrade, migration rehearsal) and
+`tests/components/recovery-ui.test.tsx` (wallet status mapping, `/unlock`
+recovery cards, `/create` overwrite confirmation). Fixtures live in
+`tests/fixtures/storage-fixtures.ts` and contain no real secrets. See
+[docs/recovery.md](recovery.md) for the state map and repair UX spec.
+
+- [ ] DevTools → Application → localStorage: confirm only
+      `nyx.keystore.v1` exists for a v1 wallet; note there is no metadata key.
+- [ ] Replace the value with truncated JSON, reload `/unlock` → "Wallet data
+      is damaged" card, not a blank screen and not `/create`; the replace
+      button stays disabled until the acknowledgement is ticked; DevTools
+      still shows the same damaged value after the page loads.
+- [ ] Replace the value with `{"version":2,...}` → newer-version copy and no
+      password prompt; open `/create` → create/import stay disabled until the
+      acknowledgement is ticked, and "Go to recovery" returns to `/unlock`.
+- [ ] Remove `nyx.keystore.v1` → `/unlock` redirects to `/create` (clean no
+      wallet). Clear/deny site storage (private mode or blocked storage) →
+      "Wallet storage is unavailable", distinct from no wallet and damaged.
+- [ ] Fill `/create` while a locked wallet exists: the acknowledgement
+      checkbox is required before create/import; no stored value changes
+      until a wallet is actually finalized.
+- [ ] Confirm a damaged/valid blob with a sibling `nyx.keystore.v2` or
+      `nyx.keystore.meta` key: v1 saves/deletes never remove the sibling key.
+- [ ] Manual worst-three notes from docs/recovery.md recorded in the PR with
+      browser profile and screenshots.
