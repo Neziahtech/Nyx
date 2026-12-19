@@ -53,6 +53,9 @@ Wave is an incentive system. Secret-key code should not be shaped by it.
 - Docs: the manual checklist, the roadmap, or a new ADR under `docs/adr/`
   (start from the [template](adr/template.md); the process is in
   [docs/adr/README.md](adr/README.md)).
+- Translation: the terminology glossary and locale guide in
+  [docs/i18n.md](i18n.md). Security strings need native-speaker review, so
+  read that guide before proposing a locale.
 
 ## Complexity we assign, and why
 
