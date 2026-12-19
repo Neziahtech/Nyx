@@ -9,7 +9,7 @@ import type { Page, Route } from "@playwright/test";
  * spec can never reach live testnet or depend on real funds. Payloads mirror
  * the shapes the app actually reads (lib/stellar/account.ts balances /
  * subentry_count / sequence; lib/stellar/payments.ts payment records with
- * `type_contains`, transaction memo lookup, fee_stats, submit result codes),
+ * `type`, transaction memo lookup, fee_stats, submit result codes),
  * matching the fixtures already used by tests/payments.test.ts.
  *
  * The wallet under test is created fresh through the real UI in each spec
@@ -127,8 +127,6 @@ function paymentRecord(overrides: Record<string, unknown>) {
     paging_token: "1",
     type_i: 1,
     type: "payment",
-    // fetchHistoryPage filters on type_contains, as in tests/payments.test.ts.
-    type_contains: "payment",
     transaction_successful: true,
     source_account: COUNTERPARTY,
     asset_type: "native",

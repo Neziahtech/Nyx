@@ -48,7 +48,7 @@ navigation:
 - `horizon-testnet.stellar.org` is answered from fixtures shaped like the
   payloads the app reads (`lib/stellar/account.ts`, `lib/stellar/payments.ts`):
   account/balances/subentries/sequence, payment records with
-  `type_contains`, transaction memo lookup, `fee_stats`, and transaction
+  `type`, transaction memo lookup, `fee_stats`, and transaction
   submission (success or `op_no_trust_line`). This mirrors the fixture
   shapes already used by `tests/payments.test.ts`.
 - Because each spec's wallet address is random, fixtures echo back whichever
