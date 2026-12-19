@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { stellarConfig } from "../lib/stellar/config";
+import { SiteOrigin } from "./VerifySite";
 
 /**
  * Always-visible network banner.
@@ -37,6 +38,10 @@ export function NetworkBanner() {
           Real funds. Transactions are irreversible — double-check every address.
         </span>
       )}
+      <span className="mx-2 text-dim" aria-hidden="true">
+        ·
+      </span>
+      <SiteOrigin />
       <span className="mx-2 text-dim" aria-hidden="true">
         ·
       </span>

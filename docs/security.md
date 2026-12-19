@@ -153,6 +153,70 @@ Mitigations in `lib/stellar/federation.ts` and the send form:
   domains by design). `script-src` remains `'self'`-only; the widened
   connect-src is an exfiltration channel only in a post-XSS world.
 
+## Anti-phishing cues and origin awareness (issue #23)
+
+A browser wallet cannot stop a lookalike domain from copying its UI. A
+pixel-perfect clone can reproduce every logo, colour, badge, and message, so
+Nyx does **not** treat any in-page visual element as proof of authenticity.
+Instead it reinforces checks the browser and the user control:
+
+- **Origin awareness everywhere.** `components/VerifySite.tsx` renders the
+  current `window.location.origin` in the always-visible `NetworkBanner`
+  (including on `/create` and `/unlock` while locked) and inside the
+  unlock/create site notice. The Header links to `Verify site`
+  (`/status#verify`). The origin is read client-side, never persisted, and
+  never includes a path or query.
+- **Unlock and create reminders.** Both screens show a restrained, non-
+  blocking notice: check the address bar against a bookmarked address, use a
+  password manager bound to the exact origin, and remember that Nyx asks for
+  a password only on unlock/create and for a secret key only when the user
+  chooses import. The notice says support will never ask for either.
+- **Copy review at every password prompt.** The unlock password field, create
+  password field, confirm field, and import secret-key field each state why
+  the value is needed and that support will never ask for it. Testnet copy
+  says funds have no value; no cue claims mainnet safety guarantees.
+- **Help section on `/status`.** Public even while locked (and shows no
+  account data when locked): verifying the origin, bookmarks, password
+  manager origin binding, shortened/redirected links, PWAs installed from a
+  clone origin, calm steps to migrate funds to a fresh account after a
+  suspect password entry or secret-key paste, and how to report a clone via
+  GitHub private vulnerability reporting without sharing secrets.
+- **Locked-state privacy.** The new cues read only the origin and static
+  copy. They never call `storedPublicKey`, read the keystore, or reveal
+  balances/addresses; the only account text on `/unlock` remains the short
+  stored address that already existed. `tests/components/anti-phishing.test.tsx`
+  asserts no full address appears on locked screens.
+
+### What survives cloning, and what does not
+
+| Cue                                     | Survives a clone? | Why it is (or is not) used                                                      |
+| --------------------------------------- | ----------------- | ------------------------------------------------------------------------------- |
+| In-page logo, wording, badge, colour    | No                | Trivial to copy; rejected as proof of authenticity                              |
+| Browser address bar origin              | Yes (not in page) | Only trustworthy check; surfaced as text to compare with a bookmark             |
+| Bookmark / typed address                | Yes               | User-controlled destination that bypasses links and redirects                   |
+| Password manager origin binding         | Yes               | Manager will not autofill the saved credential on another origin                |
+| PWA install origin                      | Yes               | App is tied to the origin it was installed from; guidance explains how to check |
+| In-page secret challenge / server check | No backend        | Rejected: would require a server, leak account existence, or ask for secrets    |
+
+### Rejected ideas and why
+
+- **Animated warning banners, flashing badges, or sound.** Train banner
+  blindness and hurt accessibility; cues are static, text-first, and use no
+  colour-only signal.
+- **An "Official Nyx" / "Verified site" badge.** A clone copies it, and the
+  claim would be false. Copy is tested to avoid any such implication.
+- **Asking the user to type a secret or password "to verify".** Turns anti-
+  phishing into a phishing surface; Nyx never asks for secrets outside the
+  normal unlock/create/import fields.
+- **Forcing a specific domain or blocking other origins in-page.** A clone
+  still renders; only browser chrome and user habits help. `Referrer-Policy`
+  and the existing CSP stay as they are; no network or session changes.
+- **A full-screen interstitial on every visit.** Would train users to click
+  through; the notice is short and never blocks unlock/create.
+
+Copy checklist for reviewers lives in
+[docs/testing-checklist.md](testing-checklist.md#23-anti-phishing-cues-and-copy-checklist-issue-23).
+
 ## If the user's device is compromised
 
 Advise users (and remember when testing):

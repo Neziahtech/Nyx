@@ -5,8 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useWallet } from "./WalletProvider";
 
-/** Routes that work without an unlocked session. */
-const PUBLIC_PATHS = ["/create", "/unlock"];
+/**
+ * Routes that work without an unlocked session. `/status` is public so the
+ * anti-phishing help section stays readable while locked; it shows no
+ * account data when locked.
+ */
+const PUBLIC_PATHS = ["/create", "/unlock", "/status"];
 
 /**
  * Client-side redirect rules for the self-custody wallet: no wallet stored

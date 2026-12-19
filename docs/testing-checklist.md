@@ -407,3 +407,33 @@ recovery cards, `/create` overwrite confirmation). Fixtures live in
       `nyx.keystore.meta` key: v1 saves/deletes never remove the sibling key.
 - [ ] Manual worst-three notes from docs/recovery.md recorded in the PR with
       browser profile and screenshots.
+
+## 23. Anti-phishing cues and copy checklist (issue #23)
+
+Automated coverage is `tests/components/anti-phishing.test.tsx` (origin and
+network context, unlock/create notices, password-prompt copy, public
+`/status` help section, locked-state privacy). Design rationale and rejected
+ideas are in [docs/security.md](security.md#anti-phishing-cues-and-origin-awareness-issue-23).
+
+- [ ] Every screen shows the current origin in the network banner; reload
+      on `/unlock` and `/create` and confirm the origin matches the address bar.
+- [ ] Unlock screen carries the origin/bookmark/password-manager reminder
+      without blocking the password field or Unlock button.
+- [ ] Create screen carries the reminder on every step; create/import still
+      work on a clean profile.
+- [ ] Every password field states why Nyx asks and that support will never
+      ask for the password or secret key: unlock password, create password,
+      confirm password, and import secret-key field.
+- [ ] Header has a **Verify site** link; `/status` help is readable while
+      locked and shows no account address, balances, or secret.
+- [ ] Help covers bookmarks, password managers bound to the origin,
+      shortened/redirected links, PWA installed from a clone origin, what to
+      do after entering a password on a suspect site (create fresh wallet,
+      move funds, treat old key as burned), and reporting clones without
+      sharing secrets.
+- [ ] Copy review: no text claims a badge, logo, or in-page message proves
+      the site is genuine; no cue implies testnet branding guarantees
+      mainnet safety; cues use text, not colour alone.
+- [ ] Locked-state review: `/unlock` shows only the existing short stored
+      address; reports clone via GitHub private vulnerability reporting
+      (`https://github.com/NoctraHQ/Nyx/security`).

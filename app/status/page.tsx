@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 
+import { VerifySiteHelp } from "../../components/VerifySite";
 import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
@@ -96,6 +97,8 @@ export default function StatusPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <VerifySiteHelp />
+
       <Card>
         <CardTitle>Status</CardTitle>
         <p className="text-sm text-dim">

@@ -104,4 +104,12 @@ describe("WalletGate", () => {
     expect(h.text()).toContain(PROTECTED);
     expect(replace).not.toHaveBeenCalled();
   });
+
+  it("status/help stays public while locked for anti-phishing guidance", async () => {
+    walletStatus = "locked";
+    pathname = "/status";
+    await renderGate();
+    expect(h.text()).toContain(PROTECTED);
+    expect(replace).not.toHaveBeenCalled();
+  });
 });

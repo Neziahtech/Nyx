@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { VerifySiteNotice } from "../../components/VerifySite";
 import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
@@ -182,35 +183,42 @@ export default function UnlockPage() {
 
   const { publicKey } = view;
   return (
-    <Card className="mx-auto max-w-md">
-      <CardTitle>Unlock your wallet</CardTitle>
-      <p className="text-sm text-dim">
-        Stored account:{" "}
-        <span className="font-mono text-xs text-ink">
-          {publicKey.slice(0, 8)}…{publicKey.slice(-8)}
-        </span>
-      </p>
-      <div className="mt-4 flex flex-col gap-4">
-        <Input
-          label="Password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          autoFocus
-        />
-        {error && <p className="text-sm text-danger">{error}</p>}
-        <div>
-          <Button onClick={() => void submit()} disabled={busy || password.length === 0}>
-            {busy ? "Unlocking…" : "Unlock"}
-          </Button>
-        </div>
-        <p className="text-xs text-dim">
-          The key stays in memory only while unlocked and locks itself after {minutes}{" "}
-          minutes of inactivity or when this tab closes. Password recovery does not exist
-          — your secret key backup is the only way back in.
+    <div className="mx-auto flex max-w-md flex-col gap-4">
+      <Card>
+        <CardTitle>Unlock your wallet</CardTitle>
+        <p className="text-sm text-dim">
+          Stored account:{" "}
+          <span className="font-mono text-xs text-ink">
+            {publicKey.slice(0, 8)}…{publicKey.slice(-8)}
+          </span>
         </p>
-      </div>
-    </Card>
+        <div className="mt-4 flex flex-col gap-4">
+          <Input
+            label="Password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            autoFocus
+            hint="Nyx asks for your password only here, to decrypt the wallet stored in this browser. Nyx support will never ask for your password or secret key."
+          />
+          {error && <p className="text-sm text-danger">{error}</p>}
+          <div>
+            <Button
+              onClick={() => void submit()}
+              disabled={busy || password.length === 0}
+            >
+              {busy ? "Unlocking…" : "Unlock"}
+            </Button>
+          </div>
+          <p className="text-xs text-dim">
+            The key stays in memory only while unlocked and locks itself after {minutes}{" "}
+            minutes of inactivity or when this tab closes. Password recovery does not
+            exist — your secret key backup is the only way back in.
+          </p>
+        </div>
+      </Card>
+      <VerifySiteNotice variant="unlock" />
+    </div>
   );
 }
