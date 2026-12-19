@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Badge } from "./ui/Badge";
@@ -14,6 +14,16 @@ import {
   requestFriendbotFunding,
   type FriendbotOutcome,
 } from "../lib/stellar/friendbot";
+import {
+  assetKey,
+  createHorizonOrderbookTransport,
+  DEFAULT_STALE_AFTER_MS,
+  formatDisplayValue,
+  MIN_PRICE_REFRESH_INTERVAL_MS,
+  ValuationStore,
+  valuatePortfolio,
+  type ValuationView,
+} from "../lib/stellar/valuation";
 
 type FundingState = "idle" | "requesting" | "confirming" | "funded" | "failed";
 
@@ -37,6 +47,23 @@ export function BalanceList() {
   } = useWallet();
   const [funding, setFunding] = useState<FundingState>("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [valuationView, setValuationView] = useState<ValuationView | null>(null);
+  const assetSignatureRef = useRef("");
+  const valuationEnabled = stellarConfig.name === "testnet";
+  const valuationCurrency = "XLM";
+  const valuationPrecision = 7;
+  const valuationStore = useMemo(
+    () =>
+      new ValuationStore({
+        transport: createHorizonOrderbookTransport({
+          horizonUrl: stellarConfig.horizonUrl,
+        }),
+        network: stellarConfig.name,
+        refreshIntervalMs: MIN_PRICE_REFRESH_INTERVAL_MS,
+        staleAfterMs: DEFAULT_STALE_AFTER_MS,
+      }),
+    []
+  );
   const aliveRef = useRef(true);
   const busyRef = useRef(false);
   const runRef = useRef(0);
@@ -65,6 +92,68 @@ export function BalanceList() {
       aliveRef.current = false;
     };
   }, [walletStatus]);
+
+  // Valuation refresh respects visibility and the store's rate limit. A
+  // failed refresh keeps the last snapshot, labelled stale.
+  useEffect(() => {
+    if (walletStatus !== "unlocked" || !publicKey || !valuationEnabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset on lock/network change
+      setValuationView(null);
+      return;
+    }
+    valuationStore.setNetwork(stellarConfig.name);
+    const assets = balances.map((b) => ({
+      assetCode: b.assetCode,
+      assetIssuer: b.assetIssuer,
+    }));
+    if (assets.length === 0) {
+      setValuationView(null);
+      return;
+    }
+    const signature = assets.map(assetKey).sort().join("|");
+    let pendingForce = signature !== assetSignatureRef.current;
+    assetSignatureRef.current = signature;
+    let cancelled = false;
+    const apply = () => {
+      if (!cancelled) setValuationView(valuationStore.getView());
+    };
+    const refreshIfVisible = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      apply();
+      const force = pendingForce;
+      pendingForce = false;
+      await valuationStore.refresh(assets, { visible: true, force });
+      apply();
+    };
+    void refreshIfVisible();
+    const timer = setInterval(() => {
+      void refreshIfVisible();
+    }, 10_000);
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) void refreshIfVisible();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, [balances, publicKey, walletStatus, valuationEnabled, valuationStore]);
+
+  const portfolio = useMemo(
+    () =>
+      valuatePortfolio({
+        balances,
+        quotes: valuationView?.snapshot?.quotes ?? null,
+        currency: valuationCurrency,
+        precision: valuationPrecision,
+      }),
+    [balances, valuationView]
+  );
 
   async function confirmFunded(run: number) {
     setFunding("confirming");
@@ -288,6 +377,6 @@ export function BalanceList() {
           is returned when you remove trustlines or offers.
         </p>
       )}
-    </Card>
+    </>
   );
 }
