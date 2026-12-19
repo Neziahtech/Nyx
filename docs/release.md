@@ -251,4 +251,40 @@ and inspect deploys.
 | Console CSP violations                 | Pass             | None observed on `/`, `/create`, `/unlock`, `/status`.                                                                                   |
 
 Gaps found: history 404 handling (fixed), and a second funded account is
-needed to complete Send/Receive/Trustline end-to-end verification.
+needed to complete Send/Receive/Trustline end-to-end verification. That
+verification was run separately; see the next section.
+
+### Send, Receive, Trustlines smoke run: docs branch build at `99686f5` (2026-12-19)
+
+Build: local production build of `docs/issue-90-release-discipline` at
+`99686f5`. The app code is `main` at `069075c`; the branch adds docs only.
+Environment: Windows 11, Node 22.12.0, `npm run build && npm start` on
+`http://127.0.0.1:3000`, testnet config, Chromium via browser preview.
+Accounts: main `GAWLS5…M2B2HK`, second `GDE4CS…M3KPU7`, issuer
+`GBN2BU…Q7ON2F` (all Friendbot-funded; throwaway keys, not recorded here).
+
+| Flow                                 | Result         | Notes                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Send XLM 25 + memo                   | Pass           | Main → second with memo `hello nyx`; tx `0a3330b1…782e99`. Second balance went from 10,000 to 10,025 XLM (24 spendable after reserve).                                                                                                                                                                                                   |
+| Send flow: activity row              | Failed         | Neither account's Activity list showed the payment; both said "No transactions yet on this account." Horizon returned 200 with the payment. Likely cause: `fetchHistoryPage` filters on `type_contains`, but real Horizon payment records expose `type: "payment"` and no `type_contains` field. Not fixed in this docs branch.          |
+| Receive: address + QR                | Partial        | Receive page shows the second account's address matching the header and renders a QR code. QR was not scanned with an external Stellar app. Copy button was clicked but did not show "Copied!" in this headless browser (clipboard write was not completed), so copy is unverified.                                                      |
+| Receive: funds arrive                | Pass           | The 25 XLM sent from main appeared in the second account balance; later 10 TEST arrived too.                                                                                                                                                                                                                                             |
+| Trustline add (main)                 | Pass           | Added `TEST` issued by `GBN2BU…Q7ON2F`; row showed balance 0 and Remove; tx `431f5c46…`.                                                                                                                                                                                                                                                 |
+| Trustline add (second)               | Pass           | Added the same `TEST` trustline; tx `cdcae9bb…`.                                                                                                                                                                                                                                                                                         |
+| Issue TEST from issuer               | Gap            | Nyx's issuer Send page offers XLM only, so issuing `TEST` was done with the Stellar SDK against testnet (tx `d575ee30…`). Nyx has no asset-issuance UI.                                                                                                                                                                                  |
+| Trustline asset in Send              | Pass           | After issuance and Refresh, `TEST` appeared in main's balance list and Send asset dropdown with its issuer.                                                                                                                                                                                                                              |
+| Send TEST before recipient trustline | Failed message | Network rejected the payment, but Nyx showed "The asset issuer has not authorized this transfer for the recipient." Expected: "The recipient does not have a trustline for this asset…". Real Horizon returned `op_no_trust`, which the error map treats as not-authorized rather than missing trustline. Not fixed in this docs branch. |
+| Send TEST after recipient trustline  | Pass           | After second added the trustline, main sent 10 TEST (tx `436d491a…`) and then 90 TEST (tx `f4250769…`); second balance showed 100 TEST. The first retry after adding the trustline showed a stale-account notice; re-reviewing the payment succeeded.                                                                                    |
+| Remove trustline at zero balance     | Pass           | After sending all 90 TEST away, main removed the trustline via Remove → Confirm; tx `bda45fb9…`.                                                                                                                                                                                                                                         |
+| Trustline activity updates           | Failed         | Same history-filter issue as above: Activity stayed on "No transactions yet" after the TEST and XLM payments.                                                                                                                                                                                                                            |
+
+Gaps and failures found in this run:
+
+1. History Activity does not list real Horizon payments because of the
+   `type_contains` filter (affects both XLM and custom-asset sends/receives).
+2. Missing-trustline rejections show the not-authorized message because
+   `op_no_trust` is mapped to the wrong friendly message.
+3. No UI for an issuer to send its own asset; issuance needed the Stellar SDK.
+4. QR scan with an external Stellar app and clipboard copy were not verified in
+   this browser environment.
+   "}
