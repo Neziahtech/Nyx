@@ -287,4 +287,38 @@ Gaps and failures found in this run:
 3. No UI for an issuer to send its own asset; issuance needed the Stellar SDK.
 4. QR scan with an external Stellar app and clipboard copy were not verified in
    this browser environment.
-   "}
+
+### Re-run after history and trustline fixes: `verify/smoke-fixes` at `a345850` (2026-12-19)
+
+Build: local production build of `verify/smoke-fixes` at `a345850`, based on
+`docs/issue-90-release-discipline` (`bbaff7e`) with the history 404 handling,
+`type: "payment"` history filter, and `op_no_trust` error mapping cherry-picked.
+Environment: Windows 11, Node 22.12.0, `npm run build && npm start` on
+`http://127.0.0.1:3000`, testnet config, Chromium via browser preview.
+Accounts: fresh Friendbot-funded main `GDUAK2…UMUUZ4`, second `GDWFNF…P2S5`,
+issuer `GDJYIS…UY6C` (throwaway keys, not recorded here).
+
+| Flow                                 | Result       | Notes                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty history (404 handling)         | Pass         | Fresh main account showed "No transactions yet on this account." instead of a network error.                                                                                                                                                                                                                                      |
+| Send XLM 25 + memo                   | Pass         | Main → second with memo `hello nyx`; tx `468cc602…d40e`. Main Activity showed `−25.0000000 XLM to GDWFNF…P2S5 · hello nyx`; second Activity showed `+25.0000000 XLM from GDUAK2…UUZ4 · hello nyx`.                                                                                                                                |
+| Receive: address + QR                | Partial      | Second Receive page showed the address matching the header and rendered a QR code. QR was not scanned with an external Stellar app. Copy address was clicked but no "Copied" confirmation was visible in the snapshot, so clipboard copy is unverified.                                                                           |
+| Receive: funds arrive                | Pass         | Second balance showed 10 TEST after the first TEST send and 100 TEST after both TEST sends (XLM 10024.99999, with 25 XLM received).                                                                                                                                                                                               |
+| Trustline add (main)                 | Pass         | Added `TEST` issued by `GDJYIS…UY6C`; row showed balance 0 and Remove; tx `f02e6b62…9908`.                                                                                                                                                                                                                                        |
+| Trustline add (second)               | Pass         | Added the same `TEST` trustline; tx `5a4cdba6…b04f`.                                                                                                                                                                                                                                                                              |
+| Issue TEST from issuer               | Gap          | Nyx's issuer Send page still offers XLM only; issuing 100 `TEST` was done with the Stellar SDK against testnet (tx `5e8aad02…3258`). Nyx has no asset-issuance UI.                                                                                                                                                                |
+| Trustline asset in Send              | Pass         | After issuance and Refresh, `TEST` appeared in main's balance and Send asset dropdown with its issuer.                                                                                                                                                                                                                            |
+| Send TEST before recipient trustline | Pass (fixed) | Network rejected the payment, and Nyx showed: "The recipient does not have a trustline for this asset. Ask them to add a trustline for it first, then send again." The wrong not-authorized message is gone.                                                                                                                      |
+| Send TEST after recipient trustline  | Pass         | First confirm after the trustline was added showed the stale-account notice; re-confirming sent 10 TEST (tx `ee537250…1146`). Sending the remaining 90 TEST also succeeded (tx `a7547405…4d72`). Second balance showed 100 TEST; main Activity showed `+100`, `−10`, and `−90` TEST; second Activity showed `+10` and `+90` TEST. |
+| Remove trustline at zero balance     | Pass         | At 90 TEST balance, Remove was not offered (row showed `balance > 0`). After sending all 90 TEST away, Remove → Confirm succeeded (tx `90f13bb6…ffdf`); the page showed "This account trusts no custom assets yet." and main reserve returned to 1.0 XLM (0 sub-entries).                                                         |
+| Activity / history updates           | Pass (fixed) | After Refresh, main Activity listed `+100 TEST` (issuance), `−10 TEST`, `−90 TEST`, and `−25 XLM · hello nyx`; second Activity listed `+90 TEST`, `+10 TEST`, and `+25 XLM · hello nyx`. Real Horizon payment records now appear with asset, counterparty, and memo.                                                              |
+
+Remaining gaps in this run:
+
+1. No UI for an issuer to send its own asset; issuance still needs the Stellar SDK.
+2. QR scan with an external Stellar app and clipboard copy were not verified in
+   this browser environment.
+3. History "Load more" pagination was not exercised (each account had four or
+   fewer rows).
+4. Deploy-preview and production verification (sections 4–5) were not executed:
+   only a local production build was tested.}
