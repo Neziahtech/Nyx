@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 
-/** Small pill badge on the pale blush highlight. */
+/**
+ * Small pill badge on the pale blush highlight. `data-tone` lets
+ * forced-colors mode give each tone its own border style (see globals.css), so
+ * tone never depends on background colour alone.
+ */
 export function Badge({
   children,
   tone = "blush",
@@ -16,7 +20,8 @@ export function Badge({
   } as const;
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${tones[tone]}`}
+      data-tone={tone}
+      className={`nyx-badge inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${tones[tone]}`}
     >
       {children}
     </span>
