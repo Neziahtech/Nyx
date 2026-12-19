@@ -1,6 +1,7 @@
 "use client";
 
 import { BalanceList } from "../components/BalanceList";
+import { ClaimableBalances } from "../components/ClaimableBalances";
 import { HistoryList } from "../components/HistoryList";
 import { Button } from "../components/ui/Button";
 import { useWallet } from "../components/WalletProvider";
@@ -27,6 +28,7 @@ export default function DashboardPage() {
           Refresh
         </Button>
       </div>
+      <ClaimableBalances />
       <HistoryList />
     </div>
   );

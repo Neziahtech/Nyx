@@ -17,7 +17,6 @@ import {
   isValidAmount,
   isValidMemo,
   isAmountWithinBalance,
-  subtractAmounts,
 } from "../lib/stellar/validation";
 import { explorerTxUrl, stellarConfig } from "../lib/stellar/config";
 import { MIN_REFRESH_INTERVAL_MS } from "../lib/stellar/client";
@@ -136,10 +135,11 @@ export function SendForm() {
   );
 
   const selected = assetOptions.find((o) => o.key === assetKey);
-  const spendable =
-    selected && reserve && selected.balance.assetCode === "native"
-      ? subtractAmounts(selected.balance.total, reserve.totalReserved)
-      : (selected?.balance.total ?? "0");
+  // Available-to-send from the exact reserves breakdown (#52): XLM is
+  // total − minimum balance − selling liabilities; issued assets are
+  // balance − selling liabilities. Read-only context; validation below
+  // and the builder both enforce it.
+  const spendable = selected?.balance.available ?? selected?.balance.total ?? "0";
 
   const federated = isFederatedAddress(destination);
   // Derived, not stored: a lookup only counts for the exact input it
@@ -443,8 +443,7 @@ export function SendForm() {
                     resolved via {resolution.domain}
                   </span>
                 </>
-              ) : selectedContact &&
-                selectedContact.address === destination.trim() ? (
+              ) : selectedContact && selectedContact.address === destination.trim() ? (
                 <>
                   <span className="font-sans text-sm">{selectedContact.nickname}</span>
                   <br />
@@ -548,10 +547,7 @@ export function SendForm() {
               ))}
             </select>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => setShowAddressBook((open) => !open)}
-          >
+          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
             {showAddressBook ? "Close address book" : "Address book"}
           </Button>
           {selectedContact && selectedContact.address === destination.trim() && (
@@ -643,7 +639,7 @@ export function SendForm() {
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           error={fieldErrors.amount}
-          hint={`Spendable: ${spendable}`}
+          hint={`Available to send: ${spendable} of ${selected?.balance.total ?? "0"} total${selected?.balance.assetCode === "native" && reserve ? ` (${reserve.totalReserved} XLM minimum balance${reserve.estimated ? ", estimated" : ""} plus offer commitments are not sendable)` : selected?.balance.sellingLiabilities && selected.balance.sellingLiabilities !== "0" ? ` (${selected.balance.sellingLiabilities} committed to open offers)` : ""}`}
         />
         <Input
           label={federationMemo ? "Memo (required by federation)" : "Memo (optional)"}
