@@ -72,5 +72,5 @@ test("Horizon 500 surfaces the plain-language error with Retry", async ({
       )
       .first()
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
 });

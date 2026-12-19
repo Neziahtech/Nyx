@@ -498,6 +498,19 @@ export async function mockHorizon(
       return;
     }
 
+    // GET /claimable_balances?claimant={id} — dashboard claimable balances.
+    if (
+      method === "GET" &&
+      segments.length === 1 &&
+      segments[0] === "claimable_balances"
+    ) {
+      await fulfillJson(route, 200, {
+        _links: { self: { href: url.href } },
+        _embedded: { records: [] },
+      });
+      return;
+    }
+
     // GET /transactions/{hash} — memo enrichment for history rows.
     if (method === "GET" && segments.length === 2 && segments[0] === "transactions") {
       const hash = segments[1];
