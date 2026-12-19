@@ -8,6 +8,7 @@ import { explorerTxUrl } from "../lib/stellar/config";
 import { fetchHistoryPage, type HistoryEntry } from "../lib/stellar/payments";
 import { friendlyErrorMessage } from "../lib/errors";
 import { explainHistoryFailure } from "../lib/stellar/history-errors";
+import { formatHistoryReceipt } from "../lib/history/receipt";
 import { formatAbsoluteHistoryTime, formatRelativeHistoryTime, groupHistoryEntries } from "../lib/history/grouping";
 
 export function HistoryList() {
@@ -17,6 +18,9 @@ export function HistoryList() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedFailures, setExpandedFailures] = useState<string[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<{ id: string; text: string } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const requestId = useRef(0);
 
   const load = useCallback(async (after?: string) => {
@@ -47,12 +51,36 @@ export function HistoryList() {
     }
   }, [publicKey, load]);
 
+  const copyReceipt = async (entry: HistoryEntry) => {
+    const text = formatHistoryReceipt(entry, { accountAddress: publicKey ?? undefined });
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(text);
+      setCopiedId(entry.id);
+      setFallback(null);
+      setAnnouncement("Receipt copied.");
+    } catch {
+      // Clipboard denied or unavailable: show the receipt as selectable
+      // text so the user can still copy it by hand.
+      setCopiedId(null);
+      setFallback({ id: entry.id, text });
+      setAnnouncement("Copy failed. Select the receipt text to copy it.");
+    }
+  };
+
   if (!publicKey) return null;
   const groups = groupHistoryEntries(entries);
 
   return (
     <Card>
       <CardTitle>Activity</CardTitle>
+      <p className="mb-3 text-xs text-dim">
+        Copy receipt shares that one payment&apos;s amount and counterparty with whoever
+        you send it to. It does not include your balance or other activity.
+      </p>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
       {error && <p className="mb-3 text-sm text-danger">{error}</p>}
       {entries.length === 0 && !loading && !error ? (
         <p className="text-sm text-dim">No transactions yet on this account.</p>
@@ -103,6 +131,13 @@ export function HistoryList() {
                               view in explorer
                             </a>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => void copyReceipt(entry)}
+                            className="text-xs font-medium text-blush-500 hover:text-blush-600"
+                          >
+                            {copiedId === entry.id ? "Copied" : "Copy receipt"}
+                          </button>
                         </div>
                       </div>
                       {expanded && explanation && (
@@ -117,6 +152,22 @@ export function HistoryList() {
                             className="mt-2 inline-block font-medium text-blush-600 underline">
                             View transaction in explorer
                           </a>
+                        </div>
+                      )}
+                      {fallback?.id === entry.id && (
+                        <div className="mt-2 w-full">
+                          <label htmlFor={`receipt-${entry.id}`} className="text-xs text-dim">
+                            Receipt text. Select it and copy:
+                          </label>
+                          <textarea
+                            id={`receipt-${entry.id}`}
+                            readOnly
+                            value={fallback.text}
+                            rows={10}
+                            autoFocus
+                            onFocus={(e) => e.currentTarget.select()}
+                            className="mt-1 w-full rounded-xl border border-blush-200 bg-white p-2 font-mono text-xs text-ink"
+                          />
                         </div>
                       )}
                     </li>
