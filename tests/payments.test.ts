@@ -354,6 +354,13 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
     expect(mockPaymentsBuilder.cursor).toHaveBeenCalledWith("cur-999");
     expect(page.nextCursor).toBeNull();
   });
+
+  it("treats a Horizon 404 as an empty history (unfunded/new account)", async () => {
+    mockCall.mockRejectedValue({ response: { status: 404 } });
+    const page = await fetchHistoryPage(SOURCE);
+    expect(page.entries).toEqual([]);
+    expect(page.nextCursor).toBeNull();
+  });
 });
 
 describe("describeSubmitError — transaction-level codes", () => {
