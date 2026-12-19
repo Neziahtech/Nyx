@@ -288,6 +288,17 @@ export function BalanceList() {
           is returned when you remove trustlines or offers.
         </p>
       )}
+      {selectedAsset && (
+        <AssetDetail
+          assetCode={
+            selectedAsset.assetCode === "native" ? "XLM" : selectedAsset.assetCode
+          }
+          assetIssuer={selectedAsset.assetIssuer}
+          balance={selectedAsset.total}
+          limit={selectedAsset.limit}
+          onClose={() => setSelectedAsset(null)}
+        />
+      )}
     </Card>
   );
 }

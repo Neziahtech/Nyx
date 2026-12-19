@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { AssetDetail } from "./AssetDetail";
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
@@ -39,6 +40,9 @@ export function TrustlineManager() {
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<(typeof balances)[number] | null>(
+    null
+  );
 
   if (!publicKey) return null; // pre-unlock render; the gate routes locked sessions away
 
@@ -125,6 +129,13 @@ export function TrustlineManager() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-ink">{b.total}</span>
+                    <Button
+                      variant="ghost"
+                      onClick={() => setSelectedAsset(b)}
+                      aria-label={`View ${b.assetCode} asset details`}
+                    >
+                      Details
+                    </Button>
                     {zero ? (
                       confirmRemove === b.assetIssuer ? (
                         <div className="flex items-center gap-2">
@@ -180,6 +191,16 @@ export function TrustlineManager() {
         // most needs to re-check.
         trustedIssuers={issued.map((b) => b.assetIssuer).filter(Boolean) as string[]}
       />
+
+      {selectedAsset && selectedAsset.assetIssuer && (
+        <AssetDetail
+          assetCode={selectedAsset.assetCode}
+          assetIssuer={selectedAsset.assetIssuer}
+          balance={selectedAsset.total}
+          limit={selectedAsset.limit}
+          onClose={() => setSelectedAsset(null)}
+        />
+      )}
 
       <Card>
         <CardTitle>Add a trustline</CardTitle>
