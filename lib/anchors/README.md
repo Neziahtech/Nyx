@@ -28,3 +28,14 @@ Rules this module must keep:
 
 Nothing here is wired into the app yet. If you want to help design the
 anchor layer, open a discussion referencing phase 3 of the roadmap.
+
+## Fee and limit comparison (`fees.ts`)
+
+`fees.ts` is a pure, network-free module that normalises SEP-6 and SEP-24
+`/info` fee fields (`fee_fixed`, `fee_percent`, `min_amount`, `max_amount`,
+`enabled`) and computes fees with exact BigInt/rational math. Missing fields
+stay "not advertised" (never 0), `fee_percent` is in percentage points, and
+the total is rounded **up** to a whole stroop. `fee_minimum` and SEP-6
+per-type fees are not modelled. `components/AnchorFeeTable.tsx` renders the
+comparison over an injected `AnchorFeeSource`; fetching `/info` belongs to
+the registry client, not here. Figures are advertised data, not quotes.
