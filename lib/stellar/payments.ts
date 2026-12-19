@@ -305,9 +305,20 @@ export async function fetchHistoryPage(
   if (cursor) call = call.cursor(cursor);
 
   // Reads are safe to repeat; retry transient Horizon failures here.
-  const page = await withReadRetry(() => withTimeout(call.call()));
+  // A brand-new account has no payment history yet and Horizon answers 404;
+  // treat that as an empty page instead of a network failure.
+  let page: unknown;
+  try {
+    page = await withReadRetry(() => withTimeout(call.call()));
+  } catch (error) {
+    if (horizonStatus(error) === 404) {
+      return { entries: [], nextCursor: null };
+    }
+    throw error;
+  }
 
-  const records = (page.records as unknown as PaymentLike[]).filter(
+  const pageRecords = (page as { records: PaymentLike[] }).records;
+  const records = pageRecords.filter(
     (p) => p.type_contains === "payment" && p.from && p.to
   );
 
@@ -357,9 +368,9 @@ export async function fetchHistoryPage(
   // instead), so against real Horizon there is no next href to parse.
   // A full page means there may be older records: resume from the last
   // record's paging token. A short page is the end of history.
-  const lastPagingToken = (page.records as unknown as PaymentLike[]).at(-1)?.paging_token;
+  const lastPagingToken = pageRecords.at(-1)?.paging_token;
   const fallbackCursor =
-    page.records.length >= 20 && typeof lastPagingToken === "string"
+    pageRecords.length >= 20 && typeof lastPagingToken === "string"
       ? lastPagingToken
       : null;
 
