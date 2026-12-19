@@ -33,6 +33,18 @@ export interface TrustlineParams {
   assetIssuer: string;
   /** Network base fee in stroops. */
   baseFee?: string;
+  /**
+   * TODO(maintainer): proposed custom trustline limit (issue #114).
+   *
+   * Minimal parameterisation for maintainer review: when approved,
+   * buildAddTrustlineTransaction should pass
+   * `params.limit ?? UNLIMITED_LIMIT` to Operation.changeTrust instead of
+   * the hard-coded UNLIMITED_LIMIT. This field is accepted but NOT yet
+   * wired into the builder (maintainer-gated): the add flow still always
+   * uses UNLIMITED_LIMIT. Follow-up: NoctraHQ/Nyx#204. Do not remove this
+   * TODO without maintainer approval.
+   */
+  limit?: string;
 }
 
 /**
@@ -53,6 +65,11 @@ export function buildAddTrustlineTransaction(params: TrustlineParams): Transacti
     throw new Error("Issuer must be a valid Stellar account address (G...).");
   }
 
+  // TODO(maintainer, follow-up NoctraHQ/Nyx#204): when the custom-limit
+  // parameter is approved, replace the hard-coded UNLIMITED_LIMIT below with
+  // `params.limit ?? UNLIMITED_LIMIT` (after validating it via
+  // lib/stellar/trustline-limit.ts). Until then the field is accepted but
+  // ignored, so behaviour stays unlimited.
   return new TransactionBuilder(new Account(source, params.sequence), {
     fee: params.baseFee ?? BASE_FEE,
     networkPassphrase: stellarConfig.networkPassphrase,
