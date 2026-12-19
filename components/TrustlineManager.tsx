@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
@@ -12,6 +12,10 @@ import {
   buildRemoveTrustlineTransaction,
 } from "../lib/stellar/trustlines";
 import { isValidAssetCode, isValidIssuer } from "../lib/stellar/validation";
+import {
+  simulateTrustlinePreflight,
+  type PreflightSeverity,
+} from "../lib/stellar/trustline-preflight";
 import { friendlyErrorMessage } from "../lib/errors";
 import { AssetSearch } from "./AssetSearch";
 import { TrustlineLimitsDashboard } from "./TrustlineLimitsDashboard";
@@ -25,6 +29,8 @@ export function TrustlineManager() {
     publicKey,
     account,
     balances,
+    reserve,
+    notFunded,
     status,
     signAndSubmit,
     friendlyError,
@@ -34,15 +40,68 @@ export function TrustlineManager() {
 
   const [code, setCode] = useState("");
   const [issuer, setIssuer] = useState("");
+  const [debouncedCode, setDebouncedCode] = useState("");
+  const [debouncedIssuer, setDebouncedIssuer] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<"add" | string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedCode(code);
+      setDebouncedIssuer(issuer);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [code, issuer]);
+
+  // Live preflight panel uses debounced inputs and recomputes whenever
+  // balances/reserve/fetchedAt refresh (no network calls).
+  const preflight = useMemo(
+    () =>
+      simulateTrustlinePreflight({
+        ownPublicKey: publicKey ?? "",
+        balances,
+        reserve,
+        notFunded,
+        assetCode: debouncedCode,
+        assetIssuer: debouncedIssuer,
+        fetchedAt,
+      }),
+    [publicKey, balances, reserve, notFunded, debouncedCode, debouncedIssuer, fetchedAt]
+  );
+
+  // Submit gating uses the immediate inputs so fast clicks after paste
+  // cannot slip past a hard verdict during the debounce window.
+  const submitPreflight = useMemo(
+    () =>
+      simulateTrustlinePreflight({
+        ownPublicKey: publicKey ?? "",
+        balances,
+        reserve,
+        notFunded,
+        assetCode: code,
+        assetIssuer: issuer,
+        fetchedAt,
+      }),
+    [publicKey, balances, reserve, notFunded, code, issuer, fetchedAt]
+  );
+
   if (!publicKey) return null; // pre-unlock render; the gate routes locked sessions away
 
   const issued = balances.filter((b) => b.assetCode !== "native");
+  const showPreflight =
+    notFunded || debouncedCode.trim() !== "" || debouncedIssuer.trim() !== "";
+
+  const verdictBadgeTone = (
+    severity: PreflightSeverity
+  ): "danger" | "blush" | "success" | "neutral" => {
+    if (severity === "block") return "danger";
+    if (severity === "warning") return "blush";
+    if (severity === "ok") return "success";
+    return "neutral";
+  };
 
   const addTrustline = async () => {
     setError(null);
@@ -55,7 +114,7 @@ export function TrustlineManager() {
       errs.issuer = "Issuer must be a valid Stellar account address (G…).";
     }
     setFieldErrors(errs);
-    if (Object.keys(errs).length > 0 || !account) return;
+    if (Object.keys(errs).length > 0 || !account || !submitPreflight.canSubmit) return;
 
     setPending("add");
     try {
@@ -199,12 +258,88 @@ export function TrustlineManager() {
             error={fieldErrors.issuer}
             hint="The account that issued the asset. Verify it with the issuer's docs."
           />
+          {showPreflight && (
+            <div
+              data-testid="trustline-preflight"
+              className="rounded-lg border border-blush-200 bg-blush-50/40 p-3.5 text-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-ink">{preflight.title}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {preflight.isStale && <Badge tone="blush">Stale data</Badge>}
+                  {preflight.math?.feeEstimated && (
+                    <Badge tone="neutral">Fee estimated</Badge>
+                  )}
+                  <Badge tone={verdictBadgeTone(preflight.severity)}>
+                    {preflight.verdict === "ok"
+                      ? "Ready"
+                      : preflight.severity === "block"
+                        ? "Blocked"
+                        : preflight.severity === "warning"
+                          ? "Warning"
+                          : "Preflight"}
+                  </Badge>
+                </div>
+              </div>
+              <p className="mt-1.5 text-xs text-dim">{preflight.message}</p>
+
+              {preflight.math && (
+                <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-blush-200/70 pt-2 text-xs sm:grid-cols-3">
+                  <div>
+                    <dt className="text-dim">Spendable now</dt>
+                    <dd className="font-mono text-ink">
+                      {preflight.math.spendableBeforeXlm} XLM
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-dim">
+                      Reserve + fee{preflight.math.feeEstimated ? " (est.)" : ""}
+                    </dt>
+                    <dd className="font-mono text-ink">
+                      {preflight.math.totalRequiredXlm} XLM
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-dim">
+                      {preflight.math.spendableAfterXlm !== null
+                        ? "Spendable after"
+                        : "Shortfall"}
+                    </dt>
+                    <dd
+                      className={`font-mono ${
+                        preflight.math.spendableAfterXlm !== null
+                          ? "text-ink"
+                          : "text-danger"
+                      }`}
+                    >
+                      {preflight.math.spendableAfterXlm !== null
+                        ? `${preflight.math.spendableAfterXlm} XLM`
+                        : `${preflight.math.shortfallXlm} XLM`}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
+              {preflight.warnings.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-dim">
+                  {preflight.warnings.map((w) => (
+                    <li key={w.code}>• {w.message}</li>
+                  ))}
+                </ul>
+              )}
+
+              <p className="mt-2 text-xs text-dim">{preflight.refundCopy}</p>
+            </div>
+          )}
+
           {result && <p className="text-sm text-success">{result}</p>}
           {error && <p className="text-sm text-danger">{error}</p>}
           <div>
             <Button
               onClick={() => void addTrustline()}
-              disabled={pending !== null || status === "loading"}
+              disabled={
+                pending !== null || status === "loading" || !submitPreflight.canSubmit
+              }
             >
               {pending === "add" ? "Signing and submitting…" : "Add trustline"}
             </Button>
