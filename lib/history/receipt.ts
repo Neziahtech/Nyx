@@ -23,18 +23,34 @@ export interface ReceiptOptions {
   timeZone?: string;
 }
 
+// Bidi and control characters can make a field display as different text
+// than the one stored, the same set lib/contacts.ts strips from nicknames,
+// plus the line and paragraph separators.
+const BIDI_OR_CONTROL =
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+// Same set for the memo, minus tab, newline, and carriage return. Those
+// three stay so JSON quoting below can escape them visibly.
+const MEMO_BIDI_OR_CONTROL =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
 /** Keep a value on one line so it cannot forge extra receipt fields. */
 function singleLine(value: string): string {
-  return value.replace(/[\r\n\t]+/g, " ").trim();
+  return value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(BIDI_OR_CONTROL, "")
+    .trim();
 }
 
 /**
  * Quote a memo so newlines or receipt-like text inside it stay inside the
  * memo field. JSON string escaping turns a real newline into the two
  * characters `\n`, so a memo can never start a fake `Amount:` line.
+ * Bidi and control characters are stripped first, since JSON quoting
+ * would otherwise pass them through raw.
  */
 function quotedMemo(memo: string): string {
-  return JSON.stringify(memo);
+  return JSON.stringify(memo.replace(MEMO_BIDI_OR_CONTROL, ""));
 }
 
 export function formatHistoryReceipt(

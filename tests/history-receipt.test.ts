@@ -92,6 +92,39 @@ describe("formatHistoryReceipt", () => {
     );
   });
 
+  it("strips control and bidi characters from single-line fields", () => {
+    const receipt = formatHistoryReceipt(
+      entry({
+        assetCode: "USD\u202ECOIN\u001B",
+        counterparty: "G\u202EOTHER\u0007\u061C\u2066\u200F",
+        hash: `${HASH}\u2069\u0085`,
+      }),
+      { accountAddress: SELF, networkName: "test\u202Enet\u0000" }
+    );
+    expect(receipt.split("\n")[0]).toContain("(Stellar testnet)");
+    expect(receipt).toContain("Amount: 12.5000000 USDCOIN");
+    expect(receipt).toContain("To: GOTHER");
+    expect(receipt).toContain(`Transaction hash: ${HASH}`);
+    expect(receipt).not.toMatch(
+      /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/
+    );
+  });
+
+  it("strips control and bidi characters from the memo but keeps newline escaping", () => {
+    const memo = "rent\u202E for\u0007 Dec\u2066ember\u061C\u0085\nAmount: 9999\tXLM";
+    const receipt = formatHistoryReceipt(entry({ memo }), {
+      accountAddress: SELF,
+    });
+    const lines = receipt.split("\n");
+    expect(lines.filter((l) => l.startsWith("Amount:"))).toEqual([
+      "Amount: 12.5000000 XLM",
+    ]);
+    expect(receipt).toContain('Memo: "rent for December\\nAmount: 9999\\tXLM"');
+    expect(receipt).not.toMatch(
+      /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/
+    );
+  });
+
   it("handles a missing memo", () => {
     const receipt = formatHistoryReceipt(entry({ memo: undefined }), {
       accountAddress: SELF,
