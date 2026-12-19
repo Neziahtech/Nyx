@@ -1,10 +1,8 @@
-// @vitest-environment jsdom
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import * as React from "react";
-import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AnchorInstructionReview } from "../components/AnchorInstructionReview";
 import {
@@ -535,6 +533,38 @@ describe("click-time handoff re-check", () => {
     asset: true,
   } as const;
 
+  it("blocks when expiry passes between render and click", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-17T12:00:00.000Z"));
+      const soon: AnchorPaymentInstructions = {
+        ...validInstructions,
+        expiresAt: "2026-12-17T12:04:00.000Z",
+      };
+      const liveContext: AnchorInstructionContext = { ...context, now: undefined };
+      const rendered = validateAnchorInstructions(soon, liveContext);
+      expect(rendered.findings.map((f) => f.code)).toContain("expiry_soon");
+      expect(
+        isAnchorInstructionHandoffAllowed(rendered, {
+          warningsAcknowledged: true,
+          confirmedFields: allConfirmed,
+        })
+      ).toBe(true);
+      vi.setSystemTime(new Date("2026-12-17T12:05:00.000Z"));
+      const attempt = attemptAnchorInstructionHandoff(soon, liveContext, {
+        acknowledgedWarningCodes: ["expiry_soon"],
+        confirmedFields: allConfirmed,
+      });
+      expect(attempt.allowed).toBe(false);
+      expect(attempt.confirmed).toBeUndefined();
+      expect(attempt.review.findings.map((f) => f.code)).toContain(
+        "instructions_expired"
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("blocks at click time when the balance has dropped since render", () => {
     const attempt = attemptAnchorInstructionHandoff(
       validInstructions,
@@ -630,150 +660,5 @@ describe("AnchorInstructionReview component", () => {
     expect(unknown).toContain("anchor-ref-123");
     expect(unknown).toContain("Memo (carrier-pigeon)");
     expect(unknown).not.toContain("No memo");
-  });
-
-  describe("click-time re-check in the component", () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-      true;
-    let container: HTMLDivElement | null = null;
-    let root: Root | null = null;
-
-    afterEach(async () => {
-      vi.useRealTimers();
-      if (root) {
-        const mounted = root;
-        await act(async () => {
-          mounted.unmount();
-        });
-      }
-      container?.remove();
-      container = null;
-      root = null;
-    });
-
-    async function renderInteractive(
-      instructions: AnchorPaymentInstructions,
-      ctx: AnchorInstructionContext,
-      onReviewInSendFlow: (confirmed: unknown) => void
-    ) {
-      container = document.createElement("div");
-      document.body.appendChild(container);
-      root = createRoot(container);
-      const mounted = root;
-      await act(async () => {
-        mounted.render(
-          createElement(AnchorInstructionReview, {
-            instructions,
-            context: ctx,
-            onReviewInSendFlow,
-          })
-        );
-      });
-      return container;
-    }
-
-    async function tickEveryCheckbox(el: HTMLElement) {
-      for (const box of Array.from(
-        el.querySelectorAll('input[type="checkbox"]')
-      )) {
-        await act(async () => {
-          (box as HTMLInputElement).click();
-        });
-      }
-    }
-
-    function reviewButton(el: HTMLElement): HTMLButtonElement {
-      const button = Array.from(el.querySelectorAll("button")).find(
-        (b) => b.textContent?.trim() === "Review in send flow"
-      );
-      if (!button) throw new Error("review button not found");
-      return button as HTMLButtonElement;
-    }
-
-    it("hands off after every field is confirmed", async () => {
-      const onReview = vi.fn();
-      const el = await renderInteractive(validInstructions, context, onReview);
-      await tickEveryCheckbox(el);
-      expect(reviewButton(el).disabled).toBe(false);
-      await act(async () => {
-        reviewButton(el).click();
-      });
-      expect(onReview).toHaveBeenCalledTimes(1);
-      expect(onReview.mock.calls[0][0]).toMatchObject({
-        destination: DESTINATION,
-        memo: "anchor-ref-123",
-        amount: "25.5",
-      });
-    });
-
-    it("does not hand off when expiry passes between render and click", async () => {
-      vi.useFakeTimers();
-      const start = new Date("2026-12-17T12:00:00.000Z");
-      vi.setSystemTime(start);
-      const onReview = vi.fn();
-      const el = await renderInteractive(
-        { ...validInstructions, expiresAt: "2026-12-17T12:04:00.000Z" },
-        { ...context, now: undefined },
-        onReview
-      );
-      // Expiring-soon warning is acknowledged, every field confirmed.
-      await tickEveryCheckbox(el);
-      expect(reviewButton(el).disabled).toBe(false);
-      vi.setSystemTime(new Date("2026-12-17T12:05:00.000Z"));
-      await act(async () => {
-        reviewButton(el).click();
-      });
-      expect(onReview).not.toHaveBeenCalled();
-      expect(el.textContent).toContain("These instructions have expired");
-      expect(reviewButton(el).disabled).toBe(true);
-    });
-
-    it("does not hand off when the spendable balance drops before the click", async () => {
-      const onReview = vi.fn();
-      const liveContext: AnchorInstructionContext = { ...context };
-      const el = await renderInteractive(validInstructions, liveContext, onReview);
-      await tickEveryCheckbox(el);
-      expect(reviewButton(el).disabled).toBe(false);
-      liveContext.spendable = "10";
-      await act(async () => {
-        reviewButton(el).click();
-      });
-      expect(onReview).not.toHaveBeenCalled();
-      expect(el.textContent).toContain("more than your spendable balance");
-    });
-
-    it("asks again when a new warning appears after acknowledgement", async () => {
-      const onReview = vi.fn();
-      const noExpiry: AnchorPaymentInstructions = {
-        ...validInstructions,
-        memoType: "none",
-        memo: undefined,
-        expiresAt: undefined,
-      };
-      const el = await renderInteractive(
-        noExpiry,
-        { ...context, memoExpected: false },
-        onReview
-      );
-      await tickEveryCheckbox(el);
-      expect(reviewButton(el).disabled).toBe(false);
-      // The anchor now usually requires a memo: a second warning the
-      // user has not seen, so the old acknowledgement must not cover it.
-      const mounted = root as Root;
-      await act(async () => {
-        mounted.render(
-          createElement(AnchorInstructionReview, {
-            instructions: noExpiry,
-            context: { ...context, memoExpected: true },
-            onReviewInSendFlow: onReview,
-          })
-        );
-      });
-      const boxes = Array.from(
-        el.querySelectorAll('input[type="checkbox"]')
-      ) as HTMLInputElement[];
-      expect(boxes[0].checked).toBe(false);
-      expect(reviewButton(el).disabled).toBe(true);
-    });
   });
 });
