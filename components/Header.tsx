@@ -8,6 +8,7 @@ import { useWallet } from "./WalletProvider";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { stellarConfig } from "../lib/stellar/config";
+import { RpcHealthBadge } from "./RpcHealthBadge";
 
 const TABS = [
   { href: "/", label: "Dashboard" },
@@ -30,7 +31,7 @@ const TABS = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { publicKey, walletStatus, lock, logout } = useWallet();
+  const { publicKey, accountLabel, walletStatus, lock, logout } = useWallet();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [lastWalletStatus, setLastWalletStatus] = useState(walletStatus);
@@ -85,11 +86,17 @@ export function Header() {
           )}
         </div>
         <div className="flex items-center gap-3">
+          <RpcHealthBadge />
           <span className="rounded-full bg-blush-100 px-2.5 py-0.5 text-xs font-medium text-blush-600">
             {stellarConfig.name}
           </span>
           {publicKey && (
             <div className="flex items-center gap-2">
+              {accountLabel && (
+                <span className="max-w-[9rem] truncate text-xs font-medium text-ink">
+                  {accountLabel}
+                </span>
+              )}
               <span className="max-w-[10rem] truncate font-mono text-xs text-dim">
                 {publicKey.slice(0, 6)}…{publicKey.slice(-6)}
               </span>
