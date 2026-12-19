@@ -328,6 +328,16 @@ allowlisted `testanchor.stellar.org` origin only**; any future anchor needs
 its own sign-off, and an integration that does not need the postMessage
 callback must use `noopener` instead.
 
+### SEP-12 KYC data minimisation
+
+Any future anchor flow that requires KYC follows
+[ADR 0005](adr/0005-sep12-kyc-privacy.md). In short: Nyx is not a KYC
+provider and stores no KYC field values. The proposed option is SEP-24
+hosted KYC on the anchor's own origin; government identifiers, identity
+documents, biometrics, and payout details are never-touch. No KYC value or
+SEP-12 payload enters localStorage, URLs, logs, exports, or support bundles;
+the SEP-10 JWT stays in memory only and is cleared on lock, logout, and tab
+close. The former `noopener` exception is unrelated and unchanged.
 
 ## Security status
 
