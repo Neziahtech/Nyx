@@ -40,6 +40,11 @@ hooks auto-format staged files with Prettier and run ESLint fixes.
   explain why in the description.
 - **Stellar logic** lives in `lib/stellar/` and stays UI-free and unit
   tested. Components only consume it.
+- **Module boundaries:** what may import what (UI-free `lib/`, no component
+  imports of keystore/session internals, tokens-only styling) is drawn and
+  listed in [docs/architecture.md](docs/architecture.md#module-boundaries).
+  `npm test` enforces it via `tests/module-boundaries.test.ts`; a violation
+  fails locally before review.
 - **Design tokens:** styling uses the blush tokens in
   `tailwind.config.ts` and shared `components/ui/` primitives — no
   hardcoded hex values or one-off colors.

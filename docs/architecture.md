@@ -38,6 +38,231 @@ lives in `app/` and `components/` and holds no business logic.
 └────────────────────────────────────────────────────┘
 ```
 
+## Module map and data flow
+
+The diagram below is the real tree (`app/`, `components/`, `lib/`), not an
+aspiration. Arrows point from importer to imported module, or from a module to
+the external system it reaches. A **thick dashed border** marks code that is
+maintainer-only per [docs/wave.md](wave.md); 🔒 marks every place a secret
+(the `S…` secret key or the wallet password) may exist.
+
+```mermaid
+flowchart TD
+  subgraph APP["app/ · Next.js routes, page shells"]
+    routes["/ · /send · /receive · /trustlines · /market<br/>/swap · /streams · /contracts · /anchors"]
+    setup["/create · /unlock<br/>🔒 React state: secret key + password on /create,<br/>password on /unlock, until finalizeWallet / unlock"]
+    status["/status"]
+  end
+
+  subgraph CMP["components/"]
+    feature["feature components<br/>SendForm · BalanceList · HistoryList · TrustlineManager<br/>OrderbookViewer · SwapQuoteExplorer · StreamViewer<br/>ContractInvokeForm · AnchorFlow · AddressBook · Header"]
+    prims["ui/ primitives<br/>Button · Card · Input · Badge · Dialog<br/>blush tokens only"]
+    gate["WalletGate"]
+    provider["WalletProvider · useWallet<br/>public key, lock state, balances,<br/>signAndSubmit"]
+  end
+
+  subgraph WAL["lib/wallet/ · the only home of key material"]
+    facade["wallet.ts<br/>create · import · unlock · logout"]
+    session["session.ts<br/>🔒 decrypted Keypair in module memory,<br/>only while unlocked"]
+    keystore["keystore.ts<br/>PBKDF2-SHA256 + AES-GCM"]
+    storage["storage.ts<br/>encrypted blob read/write"]
+  end
+
+  subgraph STL["lib/stellar/ · UI-free Stellar logic"]
+    builders["payments.ts · trustlines.ts<br/>unsigned tx builders, submit, history"]
+    reads["account · reserves · orderbook · paths<br/>asset-search · trustline-limits · streampay"]
+    pure["config · validation · rational · retry<br/>federation · friendbot"]
+    client["client.ts<br/>Horizon server + timeouts"]
+  end
+
+  subgraph LIB["other lib/ · UI-free"]
+    soroban["soroban/<br/>args · rpc · recent"]
+    sep24["anchors/sep24.ts<br/>SEP-24 interactive flow"]
+    anchorAuth["anchors/auth.ts<br/>SEP-10 challenge"]
+    misc["errors · env · theme · contacts<br/>history/ · account-summary"]
+    bills["bills/<br/>planned, README only"]
+  end
+
+  horizon[("Horizon")]
+  ls[("localStorage")]
+  ext[("Soroban RPC · anchor APIs<br/>federation + stellar.toml · Friendbot")]
+
+  routes --> feature
+  routes --> soroban
+  routes --> provider
+  setup --> provider
+  setup -->|public API| facade
+  setup -.->|constants + error classes, allowlisted| keystore
+  setup -.-> session
+  setup -.-> storage
+  status --> provider
+  status --> client
+  status -.->|"GET / health ping, no account data"| horizon
+  gate --> provider
+
+  feature --> prims
+  feature -->|useWallet| provider
+  feature --> builders
+  feature --> reads
+  feature --> pure
+  feature -->|refresh-interval constants| client
+  feature --> soroban
+  feature --> sep24
+  feature --> misc
+
+  provider -->|"lock state, signTransactionXdr"| session
+  provider -->|"walletStored, logoutWallet"| facade
+  provider --> reads
+  provider -->|submitSignedTransaction| builders
+
+  facade --> keystore
+  facade --> storage
+  facade --> session
+  session -->|network passphrase| pure
+  storage -->|"🔒 AES-GCM ciphertext only (nyx.keystore.v1)"| ls
+
+  builders --> client
+  reads --> client
+  client -->|"public keys, queries, signed XDR; never secrets"| horizon
+  reads -.->|"asset-search: GET /assets"| horizon
+  reads -->|"streampay: read-only simulation"| ext
+  pure -->|"federation lookups, Friendbot funding"| ext
+
+  sep24 --> anchorAuth
+  anchorAuth -->|"signs challenge via signTransactionXdr"| session
+  sep24 -->|"JWT-authenticated SEP-24 calls"| ext
+  anchorAuth -->|"challenge + signed challenge XDR"| ext
+  soroban -->|read-only simulation| ext
+  soroban -->|withTimeout| client
+
+  misc -->|"contacts: addresses, no secrets"| ls
+  soroban -->|recent contract calls| ls
+  sep24 -->|"pending SEP-24 records, no secrets"| ls
+  bills -.->|"planned: compiles to SendParams"| builders
+
+  classDef maint stroke-width:3px,stroke-dasharray:6 3
+  class keystore,session,facade,storage,builders,provider,anchorAuth maint
+```
+
+**Where secrets exist (verified against the code):**
+
+- **At rest:** only as the AES-GCM ciphertext of the encrypted keystore blob
+  (`keystore.ts` derives the key with PBKDF2-SHA256), written to localStorage
+  under `nyx.keystore.v1` by `storage.ts`. The blob's `publicKey` is stored in
+  the clear; it is not secret.
+- **In memory, plaintext:** the decrypted `Keypair` in `session.ts` module
+  memory, only while unlocked; it is dropped on lock, on the 5-minute
+  inactivity timeout, and on tab close. During setup, plaintext also sits briefly
+  in route state: `/create` holds the new or imported secret key (shown once
+  for backup) and the password until `finalizeWallet` encrypts it; `/unlock`
+  holds only the password until `unlockWithPassword` decrypts. Neither screen
+  persists them.
+- **Never sent to Horizon:** Horizon (and Soroban RPC, anchors, Friendbot,
+  federation servers) only ever receive public keys, queries, and
+  **signed** transaction XDR. Signing happens in `session.signTransactionXdr`;
+  nothing else reads the key.
+
+**Maintainer-only modules** (thick dashed border). Named explicitly in
+docs/wave.md: `keystore.ts`, `session.ts`, and the transaction builders in
+`payments.ts` / `trustlines.ts`. Covered by its "anything that touches secret
+key material, password derivation, or signing" clause: `wallet.ts` (handles
+the plaintext key during create/import/unlock), `storage.ts` (the encrypted
+key blob), `WalletProvider`'s `signAndSubmit`, and `lib/anchors/auth.ts`
+(SEP-10 signing). Build/deploy configuration and the CSP (`next.config.mjs`,
+`netlify.toml`) are maintainer-only too but sit outside this diagram.
+
+Edges from routes to `ui/` primitives and `lib/errors.ts` are left out for
+legibility; both are imported almost everywhere.
+
+**Known exception to "UI never talks to Horizon directly":** `/status` sends
+an unauthenticated `GET /` health ping to the configured Horizon URL with
+`fetch` (wrapped in `client.ts`'s `withTimeout`). It carries no account data.
+
+## Module boundaries
+
+These rules are enforced by
+[`tests/module-boundaries.test.ts`](../tests/module-boundaries.test.ts), which
+runs with `npm test` and needs no extra dependency. It scans every import,
+re-export, dynamic `import()`, and `require()` in `app/`, `components/`,
+`lib/`, and `tests/`; import-like text inside comments or strings is ignored.
+
+| Rule id                   | Applies to                          | Forbids                                                                                                                         | Type-only imports |
+| ------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `lib-ui-free`             | all of `lib/`                       | `react`, `react-dom`, `next`, `qrcode.react` (and subpaths), anything in `app/` or `components/`, `.css`                        | also forbidden    |
+| `stellar-no-wallet`       | `lib/stellar/`                      | anything in `lib/wallet/`: builders return **unsigned** transactions                                                            | allowed           |
+| `wallet-internals`        | everything outside `lib/wallet/`    | `lib/wallet/keystore`, `lib/wallet/session`, `lib/wallet/storage`; use `wallet.ts` or `useWallet()`                             | allowed           |
+| `components-via-provider` | `components/` except WalletProvider | anything in `lib/wallet/`, including `wallet.ts`; go through `useWallet()`                                                      | allowed           |
+| `ui-no-network-sdk`       | `app/`, `components/`               | runtime `@stellar/stellar-sdk`; the `horizon` server instance from `lib/stellar/client`                                         | allowed           |
+| `tokens-only-styling`     | `app/`, `components/`               | hex / `rgb()` / `hsl()` color literals, Tailwind default-palette classes (`text-red-500`), any stylesheet but `app/globals.css` | n/a               |
+
+Every rule that covers `lib/` already covers the phase-2/3 directories,
+`lib/anchors/` (partly built) and `lib/bills/` (README placeholder); new files
+there are checked the day they land.
+
+**Type-only imports.** `import type { X } from "…"`, and braces in which every
+specifier is `type X`, are erased at compile time and carry no runtime code.
+Rules that guard runtime reach (key material, the Stellar SDK in UI) ignore
+them; `lib-ui-free` does not, because `lib/` must not depend on React even for
+types. A mixed import (`import { type A, b }`) counts as a value import.
+
+Allowed:
+
+```tsx
+// components/SendForm.tsx: Stellar logic from lib/stellar, wallet via the provider
+import { buildSendTransaction } from "../lib/stellar/payments";
+import { useWallet } from "./WalletProvider";
+
+// components/WalletProvider.tsx: type-only SDK import is erased at build time
+import type { Transaction } from "@stellar/stellar-sdk";
+
+// app/create/page.tsx: routes use the wallet.ts facade
+import { createWallet, finalizeWallet } from "../../lib/wallet/wallet";
+
+// components/ReceiveCard.tsx: colors for non-CSS contexts come from lib/theme.ts
+import { BRAND_ROSE } from "../lib/theme";
+```
+
+Forbidden:
+
+```tsx
+// components/Header.tsx: components never touch session/keystore internals
+import { unlockSession } from "../lib/wallet/session"; // wallet-internals, components-via-provider
+
+// lib/stellar/paths.ts: lib/ stays UI-free, even for types
+import type { ReactNode } from "react"; // lib-ui-free
+
+// lib/stellar/payments.ts: builders do not sign
+import { signTransactionXdr } from "../wallet/session"; // stellar-no-wallet
+
+// components/SendForm.tsx: no SDK or Horizon in the UI
+import { TransactionBuilder } from "@stellar/stellar-sdk"; // ui-no-network-sdk
+
+// components/Badge.tsx: tokens only
+<span className="bg-[#ff0000] text-red-500" />; // tokens-only-styling
+```
+
+**Allowlist.** Legitimate exceptions live in `ALLOWLIST` in the test, each
+with a reason and, where possible, the exact symbols permitted; an entry that
+no longer matches anything fails the suite, and so does a new symbol imported
+through an allowlisted pair. Today it holds:
+
+- **Seams:** `WalletProvider` → `session.ts` (the one UI-to-session seam) and
+  `lib/anchors/auth.ts` → `session.signTransactionXdr` (SEP-10 signing).
+- **Tests of the modules themselves:** `tests/keystore.test.ts`,
+  `tests/session.test.ts`, `tests/storage.test.ts`.
+- **Pre-existing, not refactored:** `/create` imports `MIN_PASSWORD_LENGTH`
+  from `keystore.ts`; `/unlock` imports `INACTIVITY_TIMEOUT_MS` from
+  `session.ts`, `KeystoreCorruptedError` from `storage.ts`, and
+  `WalletPasswordError` from `keystore.ts`. All are non-secret constants or
+  error classes; a maintainer can re-export them from `wallet.ts` and drop the
+  entries.
+
+To add an entry, explain in the PR why the import cannot go through the
+public seam. Changing the rules themselves is maintainer work.
+
+Not covered by the check: named CSS colors (`color: "red"`), non-import
+runtime calls such as `/status`'s `fetch`, and `e2e/`.
+
 ## Data flow (send, as the representative case)
 
 1. `WalletProvider` mirrors `lib/wallet/` state: whether a keystore blob
