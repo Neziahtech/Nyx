@@ -18,6 +18,7 @@ import {
 } from "../../lib/wallet/storage";
 import { WalletPasswordError } from "../../lib/wallet/keystore";
 import { friendlyErrorMessage } from "../../lib/errors";
+import { lockReasonCopy } from "../../lib/auto-lock-ui";
 
 /** What the unlock screen should render for the current storage state. */
 type ViewState =
@@ -45,7 +46,7 @@ function damagedCopy(reason: DamagedKeystoreReason): string {
  */
 export default function UnlockPage() {
   const router = useRouter();
-  const { friendlyError } = useWallet();
+  const { friendlyError, lockReason } = useWallet();
 
   const [view, setView] = useState<ViewState>({ kind: "checking" });
   const [replaceAcknowledged, setReplaceAcknowledged] = useState(false);
@@ -79,6 +80,7 @@ export default function UnlockPage() {
   }, [router]);
 
   const minutes = Math.round(INACTIVITY_TIMEOUT_MS / 60_000);
+  const lockedCopy = lockReason ? lockReasonCopy(lockReason, minutes) : null;
 
   const submit = async () => {
     if (!password || busy) return;
@@ -186,6 +188,15 @@ export default function UnlockPage() {
     <div className="mx-auto flex max-w-md flex-col gap-4">
       <Card>
         <CardTitle>Unlock your wallet</CardTitle>
+        {lockedCopy && (
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-blush-200 bg-blush-50 px-3 py-2 text-xs text-ink"
+          >
+            <p className="font-medium">{lockedCopy.title}</p>
+            <p className="mt-1 text-dim">{lockedCopy.body}</p>
+          </div>
+        )}
         <p className="text-sm text-dim">
           Stored account:{" "}
           <span className="font-mono text-xs text-ink">

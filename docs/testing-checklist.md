@@ -437,3 +437,41 @@ ideas are in [docs/security.md](security.md#anti-phishing-cues-and-origin-awaren
 - [ ] Locked-state review: `/unlock` shows only the existing short stored
       address; reports clone via GitHub private vulnerability reporting
       (`https://github.com/NoctraHQ/Nyx/security`).
+
+## 24. Auto-lock warning and locked reason (issue #19)
+
+Automated coverage is `tests/auto-lock-ui.test.ts`,
+`tests/components/auto-lock-warning.test.tsx`,
+`tests/components/lock-reason-provider.test.tsx`, and the UI-observable
+schedule check in `tests/session.test.ts`. Audit, design, and the proposed
+session interface are in [docs/auto-lock.md](auto-lock.md). Session internals
+and the 5-minute timeout are unchanged.
+
+- [ ] Unlock the wallet and leave `/send` and `/trustlines` untouched. At
+      about 4:30 a non-modal card appears bottom-centre: "Automatic lock in
+      30s" with "Any click or key press resets the timer" and the
+      unsent-input warning. It does not steal focus or block the form.
+- [ ] Click or type before the countdown ends: the warning disappears and
+      the session stays unlocked for another ~5 minutes. The warning itself
+      never extends the session (no extend button by default).
+- [ ] Let the countdown finish: the session locks at 5 minutes even while
+      the warning is visible; `/unlock` shows "Locked after 5 minutes
+      without activity" (or the manual/background reason as applicable).
+- [ ] Press **Lock** from the Header: `/unlock` shows "You locked this
+      wallet" and explains the stored wallet remains and form input was not
+      saved.
+- [ ] Hide the tab, wait past 5 minutes, then refocus: `/unlock` shows
+      "Locked after inactivity in a background tab" and says background
+      time counts. Reloading `/unlock` directly shows no invented reason.
+- [ ] Keyboard/screen-reader pass: tab to the password field after a lock
+      (focus is not stolen by the warning); the live region announces
+      "Automatic lock in 30 seconds" at the warning start and at 10s/5s/1s;
+      text (not colour) carries the message and there is no animation.
+- [ ] Change the system clock during the idle window: the warning still
+      appears 30s before the lock and the countdown stays sensible.
+- [ ] DevTools → Application → localStorage: starting a form and letting
+      auto-lock fire writes no password, secret key, amount, or signed
+      payload. Entries before opening `/send` remain unchanged.
+- [ ] PR notes/screenshots: idle path, hidden-tab path, and manual-lock path
+      recorded with browser profile and version (usability notes in
+      docs/auto-lock.md section 5).

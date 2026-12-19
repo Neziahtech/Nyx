@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Inter } from "next/font/google";
 
 import "./globals.css";
+import { AutoLockWarning } from "../components/AutoLockWarning";
 import { Header } from "../components/Header";
 import { NetworkBanner } from "../components/NetworkBanner";
 import { WalletGate } from "../components/WalletGate";
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           {/* Outside the gate: the network must be visible even while locked
               and on /create, where a key gets imported. */}
           <NetworkBanner />
+          <AutoLockWarning />
           <WalletGate>
             <Header />
             <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8">{children}</main>

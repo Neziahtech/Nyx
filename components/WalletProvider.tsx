@@ -34,6 +34,7 @@ import {
 import { logoutWallet } from "../lib/wallet/wallet";
 import { inspectStoredWallet } from "../lib/wallet/storage";
 import { friendlyErrorMessage } from "../lib/errors";
+import { resolveLockReason, type LockReason } from "../lib/auto-lock-ui";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -59,6 +60,8 @@ interface WalletContextValue {
   fetchedAt: number | null;
   /** Plain-language, redacted error for the UI (see lib/errors.ts). */
   error: string | null;
+  /** Why the last lock happened, for /unlock copy (UI-observable only). */
+  lockReason: LockReason | null;
   /** Lock the session now; the gate routes to /unlock. */
   lock: () => void;
   /** Erase the stored wallet and lock. UI must confirm the backup first. */
@@ -81,7 +84,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AccountStatus>("loading");
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lockReason, setLockReason] = useState<LockReason | null>(null);
   const keyRef = useRef<string | null>(null);
+  const previousStatusRef = useRef<WalletStatus>("checking");
+  const manualLockRef = useRef(false);
   // eslint-disable-next-line react-hooks/refs -- mirror of publicKey for use inside callbacks
   keyRef.current = publicKey;
 
@@ -161,6 +167,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
    */
   const syncFromSession = useCallback(() => {
     const next = readWalletStatus();
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = next;
+    if (next === "unlocked") {
+      manualLockRef.current = false;
+      setLockReason(null);
+    } else if (previous === "unlocked" && next === "locked") {
+      const tabHidden =
+        typeof document !== "undefined" && document.visibilityState === "hidden";
+      setLockReason(resolveLockReason({ manual: manualLockRef.current, tabHidden }));
+      manualLockRef.current = false;
+    }
     setWalletStatus(next);
     if (next === "unlocked") {
       const key = sessionPublicKey();
@@ -191,10 +208,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const lock = useCallback(() => {
+    manualLockRef.current = true;
     lockSession();
   }, []);
 
   const logout = useCallback(() => {
+    manualLockRef.current = false;
+    setLockReason(null);
     logoutWallet();
     setWalletStatus("none");
     setPublicKey(null);
@@ -219,6 +239,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       fetchedAt,
       error,
+      lockReason,
       lock,
       logout,
       refresh,
@@ -235,6 +256,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       fetchedAt,
       error,
+      lockReason,
       lock,
       logout,
       refresh,
