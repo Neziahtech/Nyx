@@ -67,11 +67,12 @@ export function Header() {
             Nyx
           </Link>
           {!isCreate && (
-            <nav className="hidden items-center gap-1 sm:flex">
+            <nav aria-label="Primary" className="hidden items-center gap-1 sm:flex">
               {TABS.map((tab) => (
                 <Link
                   key={tab.href}
                   href={tab.href}
+                  aria-current={pathname === tab.href ? "page" : undefined}
                   className={`rounded-xl px-3 py-1.5 text-sm transition-colors ${
                     pathname === tab.href
                       ? "bg-blush-100 font-medium text-blush-600"
@@ -109,24 +110,6 @@ export function Header() {
           )}
         </div>
       </div>
-      {!isCreate && walletStatus === "unlocked" && (
-        <nav className="flex items-center gap-1 border-t border-blush-200 px-4 py-2 sm:hidden">
-          {TABS.map((tab) => (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              className={`rounded-xl px-3 py-1.5 text-sm ${
-                pathname === tab.href
-                  ? "bg-blush-100 font-medium text-blush-600"
-                  : "text-dim"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
-      )}
-
       <Dialog
         open={confirmOpen && walletStatus === "unlocked"}
         onClose={closeConfirm}
