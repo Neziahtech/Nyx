@@ -18,6 +18,13 @@ anchors/
   status.ts     polled transaction status (≥10s interval rule applies)
 ```
 
+**SEP-12 KYC is a design gate, not implemented.** Before any client code,
+read [ADR 0005 — SEP-12 KYC privacy and data minimisation](../../docs/adr/0005-sep12-kyc-privacy.md).
+It classifies every SEP-12 field category as collect-transiently or
+never-touch and states the storage, logging, export, and support-bundle
+invariants. SEP-24 hosted KYC is the proposed option; no KYC field value may
+be stored by Nyx.
+
 Rules this module must keep:
 
 - Secret keys stay confined to `lib/wallet/` — signing goes through the
