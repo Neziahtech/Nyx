@@ -1,11 +1,18 @@
 # Manual testing checklist (testnet)
 
+For reproducible account states and explorer checks, see the
+[testnet QA data cookbook](qa-cookbook.md). Recipe links are included below;
+cases requiring controlled fixtures are called out in the cookbook.
+
 A walkthrough to run against Stellar testnet before each release. You need a
 browser with the Nyx dev server running (`npm run dev`) — no extensions.
 Nyx is self-custody: it creates its own keys, encrypts them with a password
 you choose, and signs locally.
 
 ## 1. Create a wallet and fund it
+
+Data: [unfunded account](qa-cookbook.md#recipe-1-unfunded-account) and
+[Friendbot-funded account](qa-cookbook.md#recipe-2-friendbot-funded-account).
 
 - [ ] Open the dashboard with no wallet stored → you are redirected to
       **/create**.
@@ -41,6 +48,8 @@ you choose, and signs locally.
 
 ## 3. Send XLM between two accounts
 
+Data: [funded accounts and multi-page payments](qa-cookbook.md#recipe-6-multi-page-payment-history).
+
 - [ ] Open a second browser profile (or log out and import a second key —
       see step 9) and fund it too.
 - [ ] In Nyx: Send → destination = account 2's `G…` address, asset = XLM,
@@ -67,6 +76,10 @@ you choose, and signs locally.
 
 ## 5. Add a trustline and a custom asset
 
+Data: [custom-asset trustline](qa-cookbook.md#recipe-3-custom-asset-trustline-with-a-balance),
+[trustline-blocked payment](qa-cookbook.md#recipe-4-trustline-blocked-payment),
+and [failed payment](qa-cookbook.md#recipe-5-failed-payment).
+
 - [ ] Trustlines page → add a code like `TEST` with an issuer you control
       (create a throwaway asset account with Nyx in another profile +
       Friendbot and issue to it, or use a known test asset issuer).
@@ -89,6 +102,8 @@ you choose, and signs locally.
       received row in green.
 
 ## 7. History and pagination
+
+Data: [multi-page payment history](qa-cookbook.md#recipe-6-multi-page-payment-history).
 
 - [ ] With >20 payments, **Load more** appends older rows without
       duplicates and eventually stops.
@@ -343,6 +358,8 @@ the orderbook mid-price; the UI displays Horizon's amounts verbatim.
       strict-receive each show their distinct state.
 
 ## 20. Balance breakdown (issue #52)
+
+Data: [reserve figures and trustline reserve](qa-cookbook.md#reserve-figures-used-below).
 
 Automated: `tests/reserves.test.ts` (subentry mixes, liabilities,
 exactly-at-minimum, sponsorship, base-reserve change, clamping).
