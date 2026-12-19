@@ -73,6 +73,7 @@ export function Header() {
                 <Link
                   key={tab.href}
                   href={tab.href}
+                  aria-current={pathname === tab.href ? "page" : undefined}
                   className={`rounded-xl px-3 py-1.5 text-sm transition-colors ${
                     pathname === tab.href
                       ? "bg-blush-100 font-medium text-blush-600"
@@ -122,6 +123,7 @@ export function Header() {
             <Link
               key={tab.href}
               href={tab.href}
+              aria-current={pathname === tab.href ? "page" : undefined}
               className={`rounded-xl px-3 py-1.5 text-sm ${
                 pathname === tab.href
                   ? "bg-blush-100 font-medium text-blush-600"

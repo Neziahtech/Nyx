@@ -10,7 +10,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`rounded-xl border border-blush-200 bg-white p-5 shadow-card ${className}`}
+      className={`nyx-card min-w-0 rounded-xl border border-blush-200 bg-white p-5 shadow-card ${className}`}
     >
       {children}
     </section>
