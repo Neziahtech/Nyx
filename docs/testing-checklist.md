@@ -378,3 +378,34 @@ Adding a component test: create `tests/components/<name>.test.tsx` with
 `// @vitest-environment jsdom` on line 1, mock `WalletProvider` (and any
 Horizon module) with `vi.mock` + a mutable state object, render via
 `createHarness()`, and assert on roles/labels/text.
+
+## 24. Recent DEX trades (issue #116)
+
+- [ ] **Trustlines** page → **Recent trades** lists trades newest first for
+      XLM and one trusted asset, with exact amounts and the price labelled
+      "counter per base".
+- [ ] Both pickers list only XLM and assets this account trusts. Choosing
+      the same asset on both sides shows an explanation and loads nothing.
+- [ ] A pair with no trades shows "No recent trades — this asset may be
+      illiquid on testnet", not an error.
+- [ ] **Load more** appends older trades with no repeats, then shows "End of
+      trade history." and the button disappears.
+- [ ] Prices that do not divide evenly show "≈" and a hover tooltip with the
+      exact fraction. Swapping base and counter inverts the price.
+- [ ] Switch to another tab for over a minute and back: it refreshes without
+      duplicating rows, and "updated … ago" is accurate.
+- [ ] Manual testnet check against a pair with known trades; compare a few
+      rows with a block explorer.
+
+## 25. Anchor fee comparison (issue #123)
+
+- [ ] The component takes an injected data source and makes no network
+      calls; it is covered by `tests/anchor-fees.test.ts` and
+      `tests/components/anchor-fee-table.test.tsx`.
+- [ ] Fields an anchor did not send read "Not advertised", never 0.
+- [ ] With an amount entered, rows sort by total fee, unknown fees follow,
+      and anchors that disabled the direction come last.
+- [ ] Amounts under a minimum or over a maximum are flagged inline and the
+      row stays visible.
+- [ ] Old data is labelled stale and shows its timestamp, and the "final
+      fees are set by the anchor" notice is always visible.
