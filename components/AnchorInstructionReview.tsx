@@ -6,11 +6,12 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card, CardTitle } from "./ui/Card";
 import {
-  confirmedInstructions,
+  attemptAnchorInstructionHandoff,
   isAnchorInstructionHandoffAllowed,
-  normaliseMemoType,
   validateAnchorInstructions,
+  warningCodes,
   type AnchorInstructionContext,
+  type AnchorInstructionReview as AnchorInstructionReviewResult,
   type AnchorPaymentInstructions,
   type ConfirmableField,
   type ConfirmedAnchorInstructions,
@@ -67,7 +68,7 @@ export function AnchorInstructionReview({
   context,
   onReviewInSendFlow,
 }: AnchorInstructionReviewProps) {
-  const review = useMemo(
+  const renderedReview = useMemo(
     () => validateAnchorInstructions(instructions, context),
     [instructions, context]
   );
@@ -79,20 +80,85 @@ export function AnchorInstructionReview({
   // different instructions the user starts the review again instead of
   // carrying an old acknowledgement onto new fields.
   const instructionsKey = JSON.stringify(instructions);
-  const [acknowledgedFor, setAcknowledgedFor] = useState<string | null>(null);
+  const contextKey = JSON.stringify(context);
+  // The acknowledgement is keyed to the exact warning codes it was
+  // given for. A warning that appears later was never shown to the
+  // user, so it must not inherit an acknowledgement given for a
+  // different set of warnings.
+  const [acknowledged, setAcknowledged] = useState<{
+    key: string;
+    warningCodes: string[];
+  } | null>(null);
   const [confirmed, setConfirmed] = useState<{
     key: string;
     fields: Partial<Record<ConfirmableField, boolean>>;
   }>({ key: instructionsKey, fields: {} });
-  const warningsAcknowledged = acknowledgedFor === instructionsKey;
   const confirmedFields = confirmed.key === instructionsKey ? confirmed.fields : {};
 
-  const memoType = normaliseMemoType(instructions.memoType);
-  const hasMemo = memoType !== null && memoType !== "none" && Boolean(instructions.memo);
+  // Clicking re-validates from scratch (fresh clock, current balance)
+  // instead of trusting the rendered review. When that fresh check
+  // changes the picture, its findings replace the rendered ones so
+  // the user sees why the handoff did not happen.
+  const [clickReview, setClickReview] = useState<{
+    key: string;
+    review: AnchorInstructionReviewResult;
+  } | null>(null);
+  const reviewKey = `${instructionsKey}|${contextKey}`;
+  const review =
+    clickReview !== null && clickReview.key === reviewKey
+      ? clickReview.review
+      : renderedReview;
+  const currentWarningCodes = warningCodes(review);
+  const warningsAcknowledged =
+    acknowledged !== null &&
+    acknowledged.key === instructionsKey &&
+    acknowledged.warningCodes.length === currentWarningCodes.length &&
+    acknowledged.warningCodes.every(
+      (code, index) => code === currentWarningCodes[index]
+    );
   const handoffAllowed = isAnchorInstructionHandoffAllowed(review, {
     warningsAcknowledged,
     confirmedFields,
   });
+
+  // The memo is shown exactly as received, even when the type is
+  // missing, "none", or not recognised. Those are exactly the cases
+  // where hiding the value would leave the user unable to see what
+  // the anchor actually sent; the block finding explains why it
+  // cannot proceed.
+  const rawMemo: unknown = instructions.memo;
+  const hasMemo = rawMemo !== undefined && rawMemo !== null && rawMemo !== "";
+  const memoDisplay = hasMemo
+    ? typeof rawMemo === "string"
+      ? rawMemo
+      : (JSON.stringify(rawMemo) ?? String(rawMemo))
+    : "No memo";
+  const rawMemoType: unknown = instructions.memoType;
+  const memoTypeDisplay =
+    rawMemoType === undefined || rawMemoType === null || rawMemoType === ""
+      ? null
+      : typeof rawMemoType === "string"
+        ? rawMemoType
+        : (JSON.stringify(rawMemoType) ?? String(rawMemoType));
+
+  const handleReviewInSendFlow = () => {
+    const attempt = attemptAnchorInstructionHandoff(instructions, context, {
+      acknowledgedWarningCodes:
+        acknowledged !== null && acknowledged.key === instructionsKey
+          ? acknowledged.warningCodes
+          : null,
+      confirmedFields,
+    });
+    // Keyed on the context as it stands at click time, so a balance
+    // that changed without a re-render still shows its fresh findings.
+    setClickReview({
+      key: `${instructionsKey}|${JSON.stringify(context)}`,
+      review: attempt.review,
+    });
+    if (attempt.allowed && attempt.confirmed) {
+      onReviewInSendFlow?.(attempt.confirmed);
+    }
+  };
 
   const copy = async (field: "destination" | "memo", value: string) => {
     try {
@@ -127,7 +193,9 @@ export function AnchorInstructionReview({
       <dl className="mt-4 space-y-4">
         <div>
           <dt className="text-xs font-medium text-dim">Destination account</dt>
-          <dd className="mt-1 break-all font-mono text-xs text-ink">
+          <dd
+            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink"
+          >
             {instructions.destination || "Not provided"}
           </dd>
           {instructions.destination && (
@@ -143,12 +211,14 @@ export function AnchorInstructionReview({
         </div>
         <div>
           <dt className="text-xs font-medium text-dim">
-            Memo{hasMemo && memoType ? ` (${memoType})` : ""}
+            Memo{memoTypeDisplay ? ` (${memoTypeDisplay})` : ""}
           </dt>
-          <dd className="mt-1 break-all font-mono text-xs text-ink">
-            {hasMemo ? instructions.memo : "No memo"}
+          <dd
+            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink [unicode-bidi:isolate]"
+          >
+            {memoDisplay}
           </dd>
-          {hasMemo && instructions.memo && (
+          {hasMemo && typeof instructions.memo === "string" && (
             <Button
               type="button"
               variant="secondary"
@@ -161,14 +231,25 @@ export function AnchorInstructionReview({
         </div>
         <div>
           <dt className="text-xs font-medium text-dim">Amount</dt>
-          <dd className="mt-1 break-all font-mono text-xs text-ink">
+          <dd
+            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink"
+          >
             {instructions.amount || "Not provided"} {instructions.assetCode}
           </dd>
         </div>
         <div>
           <dt className="text-xs font-medium text-dim">Asset issuer</dt>
-          <dd className="mt-1 break-all font-mono text-xs text-ink">
-            {instructions.assetIssuer ?? "None (native asset)"}
+          <dd
+            className="mt-1 break-all whitespace-pre-wrap font-mono text-xs text-ink"
+          >
+            {instructions.assetIssuer === undefined ||
+            instructions.assetIssuer === null
+              ? instructions.assetCode === "XLM"
+                ? "None (native asset)"
+                : "Not provided"
+              : instructions.assetIssuer === ""
+                ? "(empty)"
+                : instructions.assetIssuer}
           </dd>
         </div>
         {instructions.expiresAt && (
@@ -203,7 +284,11 @@ export function AnchorInstructionReview({
             className="mt-1"
             checked={warningsAcknowledged}
             onChange={(e) =>
-              setAcknowledgedFor(e.target.checked ? instructionsKey : null)
+              setAcknowledged(
+                e.target.checked
+                  ? { key: instructionsKey, warningCodes: currentWarningCodes }
+                  : null
+              )
             }
           />
           <span>
@@ -240,7 +325,7 @@ export function AnchorInstructionReview({
         type="button"
         className="mt-5 w-full"
         disabled={!handoffAllowed}
-        onClick={() => onReviewInSendFlow?.(confirmedInstructions(instructions))}
+        onClick={handleReviewInSendFlow}
       >
         Review in send flow
       </Button>

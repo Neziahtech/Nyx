@@ -293,6 +293,7 @@ function checkMemo(
   }
   const value = rawValue;
   if (type === "text") {
+    let blocked = false;
     if (/[\u0000-\u001f\u007f]/.test(value)) {
       out.push(
         finding(
@@ -302,7 +303,24 @@ function checkMemo(
           "The text memo contains hidden control characters. Do not send anything."
         )
       );
-    } else if (!isValidMemo(value)) {
+      blocked = true;
+    }
+    // Direction-override and other bidi formatting characters can make
+    // the memo read as something other than the bytes that would be
+    // sent, so they block even when the memo fits. Plain right-to-left
+    // text without formatting characters is fine.
+    if (/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) {
+      out.push(
+        finding(
+          "block",
+          "memo_text_direction_override",
+          "memo",
+          "The text memo contains hidden direction-override characters that can change how it reads on screen. Do not send anything."
+        )
+      );
+      blocked = true;
+    }
+    if (!isValidMemo(value)) {
       out.push(
         finding(
           "block",
@@ -311,7 +329,9 @@ function checkMemo(
           `The text memo is longer than ${MAX_MEMO_BYTES} bytes, which Stellar cannot carry. Do not send anything.`
         )
       );
-    } else {
+      blocked = true;
+    }
+    if (!blocked) {
       out.push(
         finding(
           "info",
@@ -380,6 +400,17 @@ function checkAmount(
         "amount_missing",
         "amount",
         "The anchor did not give an amount as a decimal string. Do not send anything."
+      )
+    );
+    return;
+  }
+  if (raw !== raw.trim()) {
+    out.push(
+      finding(
+        "block",
+        "amount_whitespace",
+        "amount",
+        "The amount has extra spaces around it, so it is not exactly a decimal amount. Do not send anything."
       )
     );
     return;
@@ -505,10 +536,16 @@ function checkAsset(
   out: InstructionFinding[]
 ): void {
   const selected = context.selectedAsset;
+  // Only native XLM has no issuer, and XLM must never have one. That
+  // holds for the asset the user selected and for the asset the anchor
+  // named: a non-XLM code with no issuer is not a native asset, it is
+  // an asset anyone could have issued.
   if (
     !isRecord(selected) ||
     typeof selected.code !== "string" ||
     !isValidAssetCode(selected.code) ||
+    (selected.code === "XLM" && selected.issuer !== undefined) ||
+    (selected.code !== "XLM" && selected.issuer === undefined) ||
     (selected.issuer !== undefined && !isValidIssuer(selected.issuer))
   ) {
     out.push(
@@ -516,7 +553,7 @@ function checkAsset(
         "block",
         "selected_asset_invalid",
         "asset",
-        "The asset you selected could not be read, so these instructions cannot be checked against it. Do not send anything."
+        "The asset you selected could not be read, so these instructions cannot be checked against it. Only native XLM has no issuer, and XLM never has one. Do not send anything."
       )
     );
     return;
@@ -532,6 +569,29 @@ function checkAsset(
     );
     return;
   }
+  const hasIssuer = rawIssuer !== undefined && rawIssuer !== null;
+  if (rawCode === "XLM" && hasIssuer) {
+    out.push(
+      finding(
+        "block",
+        "asset_issuer_mismatch",
+        "asset",
+        "The anchor named an issuer for XLM, but native XLM has no issuer. That is a different asset. Do not send anything."
+      )
+    );
+    return;
+  }
+  if (rawCode !== "XLM" && !hasIssuer) {
+    out.push(
+      finding(
+        "block",
+        "asset_issuer_missing",
+        "asset",
+        `The anchor did not name an issuer for ${rawCode}. Anyone can issue an asset with that code, so Nyx will not guess. Do not send anything.`
+      )
+    );
+    return;
+  }
   if (rawCode !== selected.code) {
     out.push(
       finding(
@@ -543,31 +603,7 @@ function checkAsset(
     );
     return;
   }
-  const hasIssuer = rawIssuer !== undefined && rawIssuer !== null && rawIssuer !== "";
-  if (selected.issuer === undefined) {
-    if (hasIssuer) {
-      out.push(
-        finding(
-          "block",
-          "asset_issuer_mismatch",
-          "asset",
-          `You selected native ${selected.code}, which has no issuer, but the anchor named an issuer. That is a different asset. Do not send anything.`
-        )
-      );
-      return;
-    }
-  } else {
-    if (!hasIssuer) {
-      out.push(
-        finding(
-          "block",
-          "asset_issuer_missing",
-          "asset",
-          `The anchor did not name an issuer for ${selected.code}. Anyone can issue an asset with that code, so Nyx will not guess. Do not send anything.`
-        )
-      );
-      return;
-    }
+  if (hasIssuer) {
     if (typeof rawIssuer !== "string" || !isValidIssuer(rawIssuer)) {
       out.push(
         finding(
@@ -601,6 +637,50 @@ function checkAsset(
   );
 }
 
+/**
+ * Parse a strict ISO 8601 timestamp (RFC 3339 profile): full date and
+ * time, seconds included, and an explicit timezone (`Z` or `+HH:MM`).
+ * Returns epoch milliseconds, or null for anything else.
+ *
+ * Bare `Date.parse` is too lenient for untrusted input: it accepts
+ * non-ISO strings, reads a timezone-less timestamp in the local
+ * timezone (which can extend validity by the UTC offset), and rolls
+ * impossible dates over, so 30 February quietly becomes 2 March.
+ */
+function parseStrictIsoTimestamp(value: string): number | null {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/.exec(
+      value
+    );
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, fraction, zone] = match;
+  const y = Number(year);
+  const mo = Number(month);
+  const d = Number(day);
+  const h = Number(hour);
+  const mi = Number(minute);
+  const sec = Number(second);
+  if (mo < 1 || mo > 12 || h > 23 || mi > 59 || sec > 59) return null;
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (d < 1 || d > daysInMonth[mo - 1]) return null;
+  let offsetMs = 0;
+  if (zone !== "Z" && zone !== "z") {
+    const offsetHour = Number(zone.slice(1, 3));
+    const offsetMinute = Number(zone.slice(4, 6));
+    if (offsetMinute > 59 || offsetHour > 14 || (offsetHour === 14 && offsetMinute > 0)) {
+      return null;
+    }
+    offsetMs = (offsetHour * 60 + offsetMinute) * 60 * 1000;
+    if (zone.startsWith("-")) offsetMs = -offsetMs;
+  }
+  const ms = fraction ? Number((fraction.slice(1) + "000").slice(0, 3)) : 0;
+  const date = new Date(0);
+  date.setUTCFullYear(y, mo - 1, d);
+  date.setUTCHours(h, mi, sec, ms);
+  return date.getTime() - offsetMs;
+}
+
 function checkExpiryAndEta(
   rawExpiresAt: unknown,
   rawEta: unknown,
@@ -608,6 +688,8 @@ function checkExpiryAndEta(
   out: InstructionFinding[]
 ): void {
   let expiresMs: number | null = null;
+  const parsedExpiry =
+    typeof rawExpiresAt === "string" ? parseStrictIsoTimestamp(rawExpiresAt) : null;
   if (rawExpiresAt === undefined || rawExpiresAt === null || rawExpiresAt === "") {
     out.push(
       finding(
@@ -617,17 +699,17 @@ function checkExpiryAndEta(
         "The anchor gave no expiry for these instructions. Old instructions can point at a destination or memo that is no longer right."
       )
     );
-  } else if (typeof rawExpiresAt !== "string" || Number.isNaN(Date.parse(rawExpiresAt))) {
+  } else if (parsedExpiry === null) {
     out.push(
       finding(
         "block",
         "expiry_invalid",
         "expiry",
-        "The expiry the anchor gave is not a readable time, so Nyx cannot tell if these instructions are still current. Do not send anything."
+        "The expiry the anchor gave is not a strict ISO timestamp with a timezone, so Nyx cannot tell if these instructions are still current. Do not send anything."
       )
     );
   } else {
-    expiresMs = Date.parse(rawExpiresAt);
+    expiresMs = parsedExpiry;
     if (expiresMs <= nowMs) {
       out.push(
         finding(
@@ -740,6 +822,16 @@ export function validateAnchorInstructions(
         : typeof context.now === "number"
           ? context.now
           : Date.parse(context.now);
+  if (!Number.isFinite(nowMs)) {
+    findings.push(
+      finding(
+        "block",
+        "clock_invalid",
+        "expiry",
+        "The current time could not be read, so Nyx cannot tell if these instructions are still current. Do not send anything."
+      )
+    );
+  }
   checkExpiryAndEta(raw.expiresAt, raw.etaSeconds, nowMs, findings);
 
   return {
@@ -787,5 +879,67 @@ export function confirmedInstructions(
     amount: instructions.amount,
     assetCode: instructions.assetCode,
     assetIssuer: instructions.assetIssuer,
+  };
+}
+
+/** Warning codes in a review, in finding order. */
+export function warningCodes(review: AnchorInstructionReview): string[] {
+  return review.findings.filter((f) => f.level === "warn").map((f) => f.code);
+}
+
+export interface HandoffAttemptGateState {
+  /**
+   * Warning codes the user actually acknowledged, or null when they
+   * have not acknowledged any. The acknowledgement only counts when
+   * the fresh review carries exactly those warnings: a warning that
+   * appears later (expiry drawing close, a limit change) was never
+   * shown to the user, so it cannot inherit an old acknowledgement.
+   */
+  acknowledgedWarningCodes: readonly string[] | null;
+  /** Per-field confirmations, keyed by {@link ConfirmableField}. */
+  confirmedFields: Partial<Record<ConfirmableField, boolean>>;
+}
+
+export interface HandoffAttempt {
+  /** Fresh review from re-validating at click time. */
+  review: AnchorInstructionReview;
+  /** True only when the fresh review passes the whole gate. */
+  allowed: boolean;
+  /** Values for the send flow. Present only when `allowed`. */
+  confirmed?: ConfirmedAnchorInstructions;
+}
+
+/**
+ * Re-check the instructions at the moment the user asks for the
+ * handoff, instead of trusting the review from when the checklist
+ * rendered. Time passes and balances change between render and click:
+ * instructions acknowledged under an "expiring soon" warning must not
+ * be handed off after they have actually expired, and an amount that
+ * was within the spendable balance at render must block if the
+ * balance has since dropped. Unless the context pins a clock, the
+ * fresh check uses the current time.
+ */
+export function attemptAnchorInstructionHandoff(
+  instructions: AnchorPaymentInstructions,
+  context: AnchorInstructionContext,
+  gate: HandoffAttemptGateState
+): HandoffAttempt {
+  const freshContext =
+    context.now === undefined ? { ...context, now: new Date() } : context;
+  const review = validateAnchorInstructions(instructions, freshContext);
+  const freshWarnings = warningCodes(review);
+  const acknowledged = gate.acknowledgedWarningCodes;
+  const warningsAcknowledged =
+    acknowledged !== null &&
+    acknowledged.length === freshWarnings.length &&
+    acknowledged.every((code, index) => code === freshWarnings[index]);
+  const allowed = isAnchorInstructionHandoffAllowed(review, {
+    warningsAcknowledged,
+    confirmedFields: gate.confirmedFields,
+  });
+  return {
+    review,
+    allowed,
+    confirmed: allowed ? confirmedInstructions(instructions) : undefined,
   };
 }

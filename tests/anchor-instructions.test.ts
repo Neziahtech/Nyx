@@ -1,11 +1,14 @@
+// @vitest-environment jsdom
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import * as React from "react";
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AnchorInstructionReview } from "../components/AnchorInstructionReview";
 import {
+  attemptAnchorInstructionHandoff,
   confirmedInstructions,
   isAnchorInstructionHandoffAllowed,
   validateAnchorInstructions,
@@ -149,6 +152,22 @@ describe("validateAnchorInstructions: memo fixtures", () => {
     );
   });
 
+  it("blocks direction-override characters in a text memo", () => {
+    for (const hidden of ["\u202e", "\u202a", "\u2066", "\u2069", "\u200f", "\u061c"]) {
+      expect(
+        blockCodes({ ...validInstructions, memo: `ref${hidden}123` })
+      ).toContain("memo_text_direction_override");
+    }
+  });
+
+  it("allows plain right-to-left memo text with no formatting characters", () => {
+    const review = validateAnchorInstructions(
+      { ...validInstructions, memo: "مرحبا" },
+      context
+    );
+    expect(review.blocked).toBe(false);
+  });
+
   it("blocks a text memo over 28 bytes", () => {
     expect(blockCodes({ ...validInstructions, memo: "a".repeat(29) })).toContain(
       "memo_text_too_long"
@@ -273,6 +292,15 @@ describe("validateAnchorInstructions: amount fixtures", () => {
     expect(blockCodes(asNumber)).toContain("amount_missing");
   });
 
+  it("blocks a whitespace-padded amount instead of handing it off verbatim", () => {
+    expect(blockCodes({ ...validInstructions, amount: " 25.5 " })).toContain(
+      "amount_whitespace"
+    );
+    expect(blockCodes({ ...validInstructions, amount: "25.5\n" })).toContain(
+      "amount_whitespace"
+    );
+  });
+
   it("reports an unchecked spendable balance instead of passing silently", () => {
     const review = validateAnchorInstructions(validInstructions, {
       ...context,
@@ -313,6 +341,41 @@ describe("validateAnchorInstructions: asset fixtures", () => {
       )
     ).toContain("asset_issuer_mismatch");
   });
+
+  it("only lets XLM have no issuer, on the selected side too", () => {
+    // A non-XLM code with no issuer is not a native asset, even when
+    // both sides agree on it.
+    expect(
+      blockCodes(
+        { ...validInstructions, assetIssuer: undefined },
+        { ...context, selectedAsset: { code: "USDC" } }
+      )
+    ).toContain("selected_asset_invalid");
+    expect(
+      blockCodes(
+        { ...validInstructions, assetCode: "xlm", assetIssuer: undefined },
+        { ...context, selectedAsset: { code: "xlm" } }
+      )
+    ).toContain("selected_asset_invalid");
+  });
+
+  it("never lets XLM have an issuer, on the selected side too", () => {
+    expect(
+      blockCodes(
+        { ...validInstructions, assetCode: "XLM", assetIssuer: ISSUER },
+        { ...context, selectedAsset: { code: "XLM", issuer: ISSUER } }
+      )
+    ).toContain("selected_asset_invalid");
+  });
+
+  it("blocks an empty-string issuer on XLM instead of reading it as none", () => {
+    expect(
+      blockCodes(
+        { ...validInstructions, assetCode: "XLM", assetIssuer: "" },
+        { ...context, selectedAsset: { code: "XLM" } }
+      )
+    ).toContain("asset_issuer_mismatch");
+  });
 });
 
 describe("validateAnchorInstructions: expiry and eta fixtures", () => {
@@ -329,6 +392,48 @@ describe("validateAnchorInstructions: expiry and eta fixtures", () => {
     expect(blockCodes({ ...validInstructions, expiresAt: "soon-ish" })).toContain(
       "expiry_invalid"
     );
+  });
+
+  it("blocks a timezone-less expiry instead of reading it as local time", () => {
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-12-17T13:00:00" })
+    ).toContain("expiry_invalid");
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-12-17" })
+    ).toContain("expiry_invalid");
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-12-17 13:00:00Z" })
+    ).toContain("expiry_invalid");
+  });
+
+  it("blocks impossible calendar dates instead of rolling them over", () => {
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-02-30T12:00:00Z" })
+    ).toContain("expiry_invalid");
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-02-29T12:00:00Z" })
+    ).toContain("expiry_invalid");
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-13-17T13:00:00Z" })
+    ).toContain("expiry_invalid");
+    expect(
+      blockCodes({ ...validInstructions, expiresAt: "2026-12-17T24:00:00Z" })
+    ).toContain("expiry_invalid");
+  });
+
+  it("accepts a real leap day and an explicit numeric offset", () => {
+    const leap = validateAnchorInstructions(
+      { ...validInstructions, expiresAt: "2028-02-29T12:00:00Z" },
+      context
+    );
+    expect(leap.findings.map((f) => f.code)).not.toContain("expiry_invalid");
+    // 15:00 at +02:00 is 13:00 UTC, an hour after the pinned clock.
+    const offset = validateAnchorInstructions(
+      { ...validInstructions, expiresAt: "2026-12-17T15:00:00+02:00" },
+      context
+    );
+    expect(offset.blocked).toBe(false);
+    expect(offset.findings.map((f) => f.code)).toContain("expiry_valid");
   });
 
   it("warns when there is no expiry", () => {
@@ -422,6 +527,46 @@ describe("handoff gate", () => {
   });
 });
 
+describe("click-time handoff re-check", () => {
+  const allConfirmed = {
+    destination: true,
+    memo: true,
+    amount: true,
+    asset: true,
+  } as const;
+
+  it("blocks at click time when the balance has dropped since render", () => {
+    const attempt = attemptAnchorInstructionHandoff(
+      validInstructions,
+      { ...context, spendable: "10" },
+      { acknowledgedWarningCodes: null, confirmedFields: allConfirmed }
+    );
+    expect(attempt.allowed).toBe(false);
+    expect(attempt.confirmed).toBeUndefined();
+    expect(attempt.review.findings.map((f) => f.code)).toContain(
+      "amount_over_spendable"
+    );
+  });
+
+  it("does not let an old acknowledgement cover a warning that appears later", () => {
+    const soon: AnchorPaymentInstructions = {
+      ...validInstructions,
+      expiresAt: "2026-12-17T12:04:00.000Z",
+    };
+    const attempt = attemptAnchorInstructionHandoff(soon, context, {
+      acknowledgedWarningCodes: ["expiry_missing"],
+      confirmedFields: allConfirmed,
+    });
+    expect(attempt.allowed).toBe(false);
+    const acknowledged = attemptAnchorInstructionHandoff(soon, context, {
+      acknowledgedWarningCodes: ["expiry_soon"],
+      confirmedFields: allConfirmed,
+    });
+    expect(acknowledged.allowed).toBe(true);
+    expect(acknowledged.confirmed?.memo).toBe("anchor-ref-123");
+  });
+});
+
 describe("AnchorInstructionReview component", () => {
   // Vitest transforms JSX with the classic runtime, while Next uses the
   // automatic runtime in the app. Provide React globally for the render.
@@ -468,5 +613,167 @@ describe("AnchorInstructionReview component", () => {
     const html = render({ ...validInstructions, memoType: "none", memo: undefined });
     expect(html).toContain("I understand the warnings above");
     expect(html).toContain("No memo");
+  });
+
+  it("shows the exact memo received when the type is none, missing, or unknown", () => {
+    const none = render({ ...validInstructions, memoType: "none" });
+    expect(none).toContain("anchor-ref-123");
+    expect(none).toContain("Memo (none)");
+    expect(none).toContain("Copy memo");
+    expect(none).not.toContain("No memo");
+
+    const missing = render({ ...validInstructions, memoType: undefined });
+    expect(missing).toContain("anchor-ref-123");
+    expect(missing).not.toContain("No memo");
+
+    const unknown = render({ ...validInstructions, memoType: "carrier-pigeon" });
+    expect(unknown).toContain("anchor-ref-123");
+    expect(unknown).toContain("Memo (carrier-pigeon)");
+    expect(unknown).not.toContain("No memo");
+  });
+
+  describe("click-time re-check in the component", () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+      true;
+    let container: HTMLDivElement | null = null;
+    let root: Root | null = null;
+
+    afterEach(async () => {
+      vi.useRealTimers();
+      if (root) {
+        const mounted = root;
+        await act(async () => {
+          mounted.unmount();
+        });
+      }
+      container?.remove();
+      container = null;
+      root = null;
+    });
+
+    async function renderInteractive(
+      instructions: AnchorPaymentInstructions,
+      ctx: AnchorInstructionContext,
+      onReviewInSendFlow: (confirmed: unknown) => void
+    ) {
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      const mounted = root;
+      await act(async () => {
+        mounted.render(
+          createElement(AnchorInstructionReview, {
+            instructions,
+            context: ctx,
+            onReviewInSendFlow,
+          })
+        );
+      });
+      return container;
+    }
+
+    async function tickEveryCheckbox(el: HTMLElement) {
+      for (const box of Array.from(
+        el.querySelectorAll('input[type="checkbox"]')
+      )) {
+        await act(async () => {
+          (box as HTMLInputElement).click();
+        });
+      }
+    }
+
+    function reviewButton(el: HTMLElement): HTMLButtonElement {
+      const button = Array.from(el.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Review in send flow"
+      );
+      if (!button) throw new Error("review button not found");
+      return button as HTMLButtonElement;
+    }
+
+    it("hands off after every field is confirmed", async () => {
+      const onReview = vi.fn();
+      const el = await renderInteractive(validInstructions, context, onReview);
+      await tickEveryCheckbox(el);
+      expect(reviewButton(el).disabled).toBe(false);
+      await act(async () => {
+        reviewButton(el).click();
+      });
+      expect(onReview).toHaveBeenCalledTimes(1);
+      expect(onReview.mock.calls[0][0]).toMatchObject({
+        destination: DESTINATION,
+        memo: "anchor-ref-123",
+        amount: "25.5",
+      });
+    });
+
+    it("does not hand off when expiry passes between render and click", async () => {
+      vi.useFakeTimers();
+      const start = new Date("2026-12-17T12:00:00.000Z");
+      vi.setSystemTime(start);
+      const onReview = vi.fn();
+      const el = await renderInteractive(
+        { ...validInstructions, expiresAt: "2026-12-17T12:04:00.000Z" },
+        { ...context, now: undefined },
+        onReview
+      );
+      // Expiring-soon warning is acknowledged, every field confirmed.
+      await tickEveryCheckbox(el);
+      expect(reviewButton(el).disabled).toBe(false);
+      vi.setSystemTime(new Date("2026-12-17T12:05:00.000Z"));
+      await act(async () => {
+        reviewButton(el).click();
+      });
+      expect(onReview).not.toHaveBeenCalled();
+      expect(el.textContent).toContain("These instructions have expired");
+      expect(reviewButton(el).disabled).toBe(true);
+    });
+
+    it("does not hand off when the spendable balance drops before the click", async () => {
+      const onReview = vi.fn();
+      const liveContext: AnchorInstructionContext = { ...context };
+      const el = await renderInteractive(validInstructions, liveContext, onReview);
+      await tickEveryCheckbox(el);
+      expect(reviewButton(el).disabled).toBe(false);
+      liveContext.spendable = "10";
+      await act(async () => {
+        reviewButton(el).click();
+      });
+      expect(onReview).not.toHaveBeenCalled();
+      expect(el.textContent).toContain("more than your spendable balance");
+    });
+
+    it("asks again when a new warning appears after acknowledgement", async () => {
+      const onReview = vi.fn();
+      const noExpiry: AnchorPaymentInstructions = {
+        ...validInstructions,
+        memoType: "none",
+        memo: undefined,
+        expiresAt: undefined,
+      };
+      const el = await renderInteractive(
+        noExpiry,
+        { ...context, memoExpected: false },
+        onReview
+      );
+      await tickEveryCheckbox(el);
+      expect(reviewButton(el).disabled).toBe(false);
+      // The anchor now usually requires a memo: a second warning the
+      // user has not seen, so the old acknowledgement must not cover it.
+      const mounted = root as Root;
+      await act(async () => {
+        mounted.render(
+          createElement(AnchorInstructionReview, {
+            instructions: noExpiry,
+            context: { ...context, memoExpected: true },
+            onReviewInSendFlow: onReview,
+          })
+        );
+      });
+      const boxes = Array.from(
+        el.querySelectorAll('input[type="checkbox"]')
+      ) as HTMLInputElement[];
+      expect(boxes[0].checked).toBe(false);
+      expect(reviewButton(el).disabled).toBe(true);
+    });
   });
 });
