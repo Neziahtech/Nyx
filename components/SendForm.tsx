@@ -93,7 +93,8 @@ export function SendForm() {
   // Monotonic token so a slow lookup can never overwrite a newer input.
   const federationRequest = useRef(0);
   const [assetKey, setAssetKey] = useState("native");
-  const [amount, setAmount] = useState("");
+  const [manualAmount, setManualAmount] = useState("");
+  const [selectedPercentage, setSelectedPercentage] = useState<number | null>(null);
   const [memo, setMemo] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [stage, setStage] = useState<"form" | "review" | "sending" | "done">("form");
@@ -391,7 +392,8 @@ export function SendForm() {
     setSelectedContact(null);
     federationRequest.current += 1;
     setLookup(null);
-    setAmount("");
+    setManualAmount("");
+    setSelectedPercentage(null);
     setMemo("");
     setAssetKey("native");
     setFieldErrors({});
@@ -637,10 +639,53 @@ export function SendForm() {
           placeholder="0.0000000"
           inputMode="decimal"
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={(e) => {
+            setSelectedPercentage(null);
+            setManualAmount(e.target.value);
+          }}
           error={fieldErrors.amount}
           hint={`Available to send: ${spendable} of ${selected?.balance.total ?? "0"} total${selected?.balance.assetCode === "native" && reserve ? ` (${reserve.totalReserved} XLM minimum balance${reserve.estimated ? ", estimated" : ""} plus offer commitments are not sendable)` : selected?.balance.sellingLiabilities && selected.balance.sellingLiabilities !== "0" ? ` (${selected.balance.sellingLiabilities} committed to open offers)` : ""}`}
         />
+        <div>
+          <div
+            role="group"
+            aria-label="Percentage amount shortcuts"
+            className="flex flex-wrap gap-2"
+          >
+            {percentageShortcuts.map((shortcut) => (
+              <Button
+                key={shortcut.basisPoints}
+                type="button"
+                variant={
+                  selectedPercentage === shortcut.basisPoints ? "primary" : "secondary"
+                }
+                disabled={shortcut.calculatedAmount === null}
+                aria-pressed={selectedPercentage === shortcut.basisPoints}
+                aria-label={
+                  shortcut.calculatedAmount === null
+                    ? `${shortcut.label} rounds down to zero stroops`
+                    : `${shortcut.label} of ${spendable} is ${shortcut.calculatedAmount}`
+                }
+                onClick={() => setSelectedPercentage(shortcut.basisPoints)}
+              >
+                {shortcut.label}
+              </Button>
+            ))}
+          </div>
+          {isNativeAsset && !reserve ? (
+            <p className="mt-1 text-xs text-dim">
+              XLM reserve data is needed to calculate its spendable balance.
+            </p>
+          ) : (
+            percentageShortcuts.some(
+              (shortcut) => shortcut.calculatedAmount === null
+            ) && (
+              <p className="mt-1 text-xs text-dim">
+                A disabled percentage would round down to less than one stroop.
+              </p>
+            )
+          )}
+        </div>
         <Input
           label={federationMemo ? "Memo (required by federation)" : "Memo (optional)"}
           placeholder="Up to 28 bytes"

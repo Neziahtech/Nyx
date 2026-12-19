@@ -9,6 +9,7 @@ import {
   isValidAssetCode,
   isValidIssuer,
   isValidMemo,
+  percentageOfSpendable,
   subtractAmounts,
   toStroops,
   stroopsToAmount,
@@ -89,6 +90,35 @@ describe("isAmountWithinBalance", () => {
   it("rejects an invalid amount regardless of balance", () => {
     expect(isAmountWithinBalance("0", "100")).toBe(false);
     expect(isAmountWithinBalance("-5", "100")).toBe(false);
+  });
+});
+
+describe("percentageOfSpendable", () => {
+  it("rounds down to a stroop and never exceeds spendable", () => {
+    const amount = percentageOfSpendable("0.0000003", 7500);
+    expect(amount).toBe("0.0000002");
+    expect(isAmountWithinBalance(amount ?? "", "0.0000003")).toBe(true);
+  });
+
+  it("uses BigInt exactly above 2^53 stroops", () => {
+    const spendable = "900719925.4740993";
+    expect(percentageOfSpendable(spendable, 7500)).toBe("675539944.1055744");
+    for (const basisPoints of [2500, 5000, 7500]) {
+      const amount = percentageOfSpendable(spendable, basisPoints);
+      expect(amount).not.toBeNull();
+      expect(isAmountWithinBalance(amount ?? "", spendable)).toBe(true);
+    }
+  });
+
+  it("returns null when the result is below one stroop", () => {
+    expect(percentageOfSpendable("0.0000001", 2500)).toBeNull();
+  });
+
+  it("returns null for invalid basis points or spendable values", () => {
+    expect(percentageOfSpendable("1", 0)).toBeNull();
+    expect(percentageOfSpendable("1", 10_001)).toBeNull();
+    expect(percentageOfSpendable("1", 2500.5)).toBeNull();
+    expect(percentageOfSpendable("invalid", 2500)).toBeNull();
   });
 });
 
