@@ -589,7 +589,8 @@ describe("click-time handoff re-check", () => {
     });
     expect(attempt.allowed).toBe(false);
     const acknowledged = attemptAnchorInstructionHandoff(soon, context, {
-      acknowledgedWarningCodes: ["expiry_soon"],
+      // The eta also runs past this expiry, so both warnings show.
+      acknowledgedWarningCodes: ["expiry_soon", "eta_after_expiry"],
       confirmedFields: allConfirmed,
     });
     expect(acknowledged.allowed).toBe(true);
