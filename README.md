@@ -23,7 +23,7 @@ blob is stored, in localStorage. The decrypted key lives in memory while
 unlocked and is destroyed after 5 minutes of inactivity, when the tab closes,
 when you press **Lock**, and entirely when you **Log out** (which deletes the
 stored wallet). Transactions are signed locally, only after you confirm the
-review screen. Read more in [docs/security.md](docs/security.md).
+review screen. Read more in [docs/security.md](docs/security.md) and the [plain-language security FAQ](docs/security-faq.md).
 
 > Nyx has not yet had a professional security review. Treat it as
 > experimental and use testnet only until one has happened.
@@ -103,6 +103,7 @@ disappear. If you go static, move those headers to host-level configuration
 | ---------------------------------------------- | ------------------------------------------------ |
 | [Architecture](docs/architecture.md)           | Layers, data flow, where phases 2–3 plug in      |
 | [Security](docs/security.md)                   | Key handling, threat model, out of scope         |
+| [Security FAQ](docs/security-faq.md)           | Plain-language answers about wallet safety       |
 | [Testing checklist](docs/testing-checklist.md) | Manual testnet walkthrough and regression matrix |
 | [Roadmap](docs/roadmap.md)                     | Bill payments and anchor off-ramping             |
 | [Contributor backlog](docs/backlog.md)         | Scoped issues ready to pick up                   |

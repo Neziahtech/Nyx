@@ -237,6 +237,18 @@ describe("describeSubmitError", () => {
     ).toMatch(/recipient does not have a trustline/);
   });
 
+  it("maps real Horizon op_no_trust to the missing-trustline message", () => {
+    expect(describeSubmitError(horizonError({ operations: ["op_no_trust"] }))).toMatch(
+      /recipient does not have a trustline/
+    );
+  });
+
+  it("keeps op_not_authorized for the issuer-authorization message", () => {
+    expect(
+      describeSubmitError(horizonError({ operations: ["op_not_authorized"] }))
+    ).toMatch(/issuer has not authorized/);
+  });
+
   it("explains an unfunded destination", () => {
     expect(
       describeSubmitError(horizonError({ operations: ["op_account_not_found"] }))
@@ -352,6 +364,13 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
     mockCall.mockResolvedValue({ records: [], _links: {} });
     const page = await fetchHistoryPage(SOURCE, "cur-999");
     expect(mockPaymentsBuilder.cursor).toHaveBeenCalledWith("cur-999");
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("treats a Horizon 404 as an empty history (unfunded/new account)", async () => {
+    mockCall.mockRejectedValue({ response: { status: 404 } });
+    const page = await fetchHistoryPage(SOURCE);
+    expect(page.entries).toEqual([]);
     expect(page.nextCursor).toBeNull();
   });
 });
