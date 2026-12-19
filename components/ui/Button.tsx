@@ -14,6 +14,11 @@ const VARIANTS: Record<NonNullable<ButtonProps["variant"]>, string> = {
   ghost: "bg-transparent text-dim hover:text-ink hover:bg-blush-100",
 };
 
+/**
+ * Shared button. Keyboard focus gets the standard ring from the global
+ * :focus-visible rule in app/globals.css (token --nyx-focus-ring), and
+ * forced-colors mode uses the .nyx-button border rules there.
+ */
 export function Button({
   variant = "primary",
   className = "",
@@ -22,7 +27,8 @@ export function Button({
 }: ButtonProps) {
   return (
     <button
-      className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${VARIANTS[variant]} ${className}`}
+      data-variant={variant}
+      className={`nyx-button rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${VARIANTS[variant]} ${className}`}
       {...rest}
     >
       {children}
