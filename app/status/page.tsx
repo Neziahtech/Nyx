@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { Button } from "../../components/ui/Button";
@@ -8,7 +8,7 @@ import { Card, CardTitle } from "../../components/ui/Card";
 import { HORIZON_TIMEOUT_MS, withTimeout } from "../../lib/stellar/client";
 import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
-import { buildDiagnostics } from "../../lib/diagnostics";
+import { Input } from "../../components/ui/Input";
 import { useWallet } from "../../components/WalletProvider";
 import {
   accountSummaryFilename,
@@ -30,22 +30,18 @@ const BUILD_COMMIT = process.env.NEXT_PUBLIC_COMMIT_SHA ?? "local";
 type CheckState = "idle" | "checking" | "ok" | "error";
 
 export default function StatusPage() {
+  const { publicKey, accountLabel, setAccountLabel, clearAccountLabel, walletStatus, balances, reserve, notFunded, status, fetchedAt } = useWallet();
+  const [labelDraft, setLabelDraft] = useState(accountLabel ?? "");
+  const [labelError, setLabelError] = useState<string | null>(null);
   const [state, setState] = useState<CheckState>("idle");
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [copyMessage, setCopyMessage] = useState<string | null>(null);
-  const [includePublicKey, setIncludePublicKey] = useState(false);
-  const [environment, setEnvironment] = useState({
-    userAgent: "",
-    width: 0,
-    height: 0,
-    standalone: false,
-    online: true,
-  });
-  const previewRef = useRef<HTMLTextAreaElement>(null);
-  const { publicKey, walletStatus, balances, reserve, notFunded, status, fetchedAt } =
-    useWallet();
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync local editor with wallet label from provider
+    setLabelDraft(accountLabel ?? "");
+  }, [accountLabel]);
 
   useEffect(() => {
     const updateEnvironment = () => {
@@ -218,6 +214,52 @@ export default function StatusPage() {
           </div>
         </dl>
       </Card>
+
+      {publicKey && (
+        <Card>
+          <CardTitle>Account nickname</CardTitle>
+          <p className="mb-3 text-sm text-dim">
+            This nickname stays in this browser and is tied to this wallet. Your
+            public address remains the account identity.
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              try {
+                setAccountLabel(labelDraft);
+                setLabelError(null);
+              } catch (error) {
+                setLabelError(
+                  error instanceof Error ? error.message : "Could not save nickname."
+                );
+              }
+            }}
+          >
+            <Input
+              label="Nickname"
+              value={labelDraft}
+              maxLength={32}
+              onChange={(event) => setLabelDraft(event.target.value)}
+              hint="Up to 32 characters. Stored only on this device."
+              error={labelError ?? undefined}
+            />
+            <div className="mt-3 flex gap-2">
+              <Button type="submit">Save nickname</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  clearAccountLabel();
+                  setLabelDraft("");
+                  setLabelError(null);
+                }}
+              >
+                Clear
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
 
       <Card>
         <CardTitle>Copy diagnostics</CardTitle>

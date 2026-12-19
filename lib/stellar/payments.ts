@@ -266,6 +266,10 @@ export interface HistoryEntry {
   createdAt: string;
   memo?: string;
   successful: boolean;
+  /** Safe, normalized Horizon transaction result code for failed entries. */
+  resultCode?: string;
+  /** Fee charged in XLM, when Horizon reports it. */
+  feeCharged?: string;
 }
 
 export interface HistoryPage {
@@ -288,6 +292,7 @@ interface PaymentLike {
   asset_code?: string;
   asset_issuer?: string;
   amount?: string;
+  transaction_fee?: string;
 }
 
 /**
@@ -315,6 +320,7 @@ export async function fetchHistoryPage(
   // skipping failures so a bad memo lookup can't blank the whole list.
   const hashes = [...new Set(records.map((r) => r.transaction_hash))];
   const memoByHash = new Map<string, string>();
+  const resultByHash = new Map<string, { code?: string; fee?: string }>();
   await Promise.all(
     hashes.map(async (hash) => {
       try {
@@ -324,6 +330,21 @@ export async function fetchHistoryPage(
         if (txRecord.memo && txRecord.memo !== "none") {
           memoByHash.set(hash, txRecord.memo);
         }
+        // Horizon transaction records expose result_codes.transaction rather
+        // than a top-level result_code. Keep a legacy top-level fallback for
+        // compatible Horizon proxies and fixtures.
+        const transaction = txRecord as {
+          result_codes?: { transaction?: unknown };
+          result_code?: unknown;
+          fee_charged?: unknown;
+        };
+        const resultCode =
+          transaction.result_codes?.transaction ?? transaction.result_code;
+        const fee = transaction.fee_charged;
+        resultByHash.set(hash, {
+          code: typeof resultCode === "string" ? resultCode : undefined,
+          fee: typeof fee === "string" ? fee : undefined,
+        });
       } catch {
         // best-effort enrichment
       }
@@ -344,6 +365,8 @@ export async function fetchHistoryPage(
       createdAt: p.created_at,
       memo: memoByHash.get(p.transaction_hash),
       successful: p.transaction_successful,
+      resultCode: resultByHash.get(p.transaction_hash)?.code,
+      feeCharged: resultByHash.get(p.transaction_hash)?.fee,
     };
   });
 
