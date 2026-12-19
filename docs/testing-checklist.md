@@ -1,9 +1,126 @@
-# Manual testing checklist (testnet)
+# Manual testing checklist and regression matrix (testnet)
 
 A walkthrough to run against Stellar testnet before each release. You need a
 browser with the Nyx dev server running (`npm run dev`) — no extensions.
 Nyx is self-custody: it creates its own keys, encrypts them with a password
 you choose, and signs locally.
+
+The release procedure that uses this checklist is
+[docs/release.md](release.md). Run the manual steps below and record results
+in the release PR. Automated coverage is listed in `tests/` and `e2e/` (see
+[docs/e2e-playwright.md](e2e-playwright.md)).
+
+## Regression matrix
+
+This matrix maps core flows across browsers/devices/viewports and wallet
+states. Keep it small and honest: a cell is `A` (automated), `M` (manual
+testnet only), or `G` (known gap — no coverage). A cell marked `A` still needs
+a manual spot-check when the release touches that area.
+
+Legend:
+
+- **A (automated):** covered by Vitest unit/component tests and/or the
+  Chromium Playwright suite (`e2e/`, 1280×800).
+- **M (manual):** run the matching numbered section below on testnet.
+- **G (known gap):** not covered yet; listed under "Known gaps".
+
+Wallet states:
+
+- **New** — no wallet stored (redirects to `/create`).
+- **Unfunded** — wallet created, account does not exist on-chain yet.
+- **Funded** — wallet unlocked, account has testnet XLM/trustlines.
+- **Locked** — wallet stored, session locked (redirects to `/unlock`).
+
+Viewport/browser targets (kept to four so the matrix stays maintainable):
+
+1. **Desktop Chromium** — 1280×800, current stable (automated suite target).
+2. **Desktop Firefox** — 1280×800, current stable (manual).
+3. **Mobile Chromium** — 390×844, current stable (manual).
+4. **Mobile WebKit (iOS Safari equivalent)** — 390×844, current stable
+   (manual; use desktop WebKit/Playwright or a real iOS device).
+
+### Desktop Chromium — 1280×800
+
+| Flow (checklist section)                                | New | Unfunded | Funded | Locked |
+| ------------------------------------------------------- | --- | -------- | ------ | ------ |
+| Create / import wallet (§1, §8)                         | A   | A        | A      | M      |
+| Lock / unlock / auto-lock (§2)                          | A   | A        | A      | A      |
+| Balance dashboard / Friendbot funding (§1)              | A   | A        | A      | M      |
+| Send XLM + negative validation (§3, §4)                 | A   | A        | A      | M      |
+| Receive address + QR + copy (§6)                        | M   | A        | A      | M      |
+| Trustlines add / send / remove (§5)                     | M   | A        | A      | M      |
+| History + pagination (§7)                               | A   | A        | A      | M      |
+| Log out + backup round-trip (§8)                        | A   | A        | A      | M      |
+| Status page + build info (§11)                          | M   | M        | M      | M      |
+| Environment guard / network config (§9, §10)            | G   | G        | G      | G      |
+| Asset search / StreamPay / anchors/federation (§13–§17) | M   | M        | M      | M      |
+
+### Desktop Firefox — 1280×800
+
+| Flow (checklist section)                                | New | Unfunded | Funded | Locked |
+| ------------------------------------------------------- | --- | -------- | ------ | ------ |
+| Create / import wallet (§1, §8)                         | M   | M        | M      | M      |
+| Lock / unlock / auto-lock (§2)                          | M   | M        | M      | M      |
+| Balance dashboard / Friendbot funding (§1)              | M   | M        | M      | M      |
+| Send XLM + negative validation (§3, §4)                 | M   | M        | M      | M      |
+| Receive address + QR + copy (§6)                        | M   | M        | M      | M      |
+| Trustlines add / send / remove (§5)                     | M   | M        | M      | M      |
+| History + pagination (§7)                               | M   | M        | M      | M      |
+| Log out + backup round-trip (§8)                        | M   | M        | M      | M      |
+| Status page + build info (§11)                          | M   | M        | M      | M      |
+| Environment guard / network config (§9, §10)            | G   | G        | G      | G      |
+| Asset search / StreamPay / anchors/federation (§13–§17) | M   | M        | M      | M      |
+
+### Mobile Chromium — 390×844
+
+| Flow (checklist section)                                | New | Unfunded | Funded | Locked |
+| ------------------------------------------------------- | --- | -------- | ------ | ------ |
+| Create / import wallet (§1, §8)                         | M   | M        | M      | M      |
+| Lock / unlock / auto-lock (§2)                          | M   | M        | M      | M      |
+| Balance dashboard / Friendbot funding (§1)              | M   | M        | M      | M      |
+| Send XLM + negative validation (§3, §4)                 | M   | M        | M      | M      |
+| Receive address + QR + copy (§6)                        | M   | M        | M      | M      |
+| Trustlines add / send / remove (§5)                     | M   | M        | M      | M      |
+| History + pagination (§7)                               | M   | M        | M      | M      |
+| Log out + backup round-trip (§8)                        | M   | M        | M      | M      |
+| Status page + build info (§11)                          | M   | M        | M      | M      |
+| Environment guard / network config (§9, §10)            | G   | G        | G      | G      |
+| Asset search / StreamPay / anchors/federation (§13–§17) | M   | M        | M      | M      |
+
+### Mobile WebKit — 390×844
+
+| Flow (checklist section)                                | New | Unfunded | Funded | Locked |
+| ------------------------------------------------------- | --- | -------- | ------ | ------ |
+| Create / import wallet (§1, §8)                         | M   | M        | M      | M      |
+| Lock / unlock / auto-lock (§2)                          | M   | M        | M      | M      |
+| Balance dashboard / Friendbot funding (§1)              | M   | M        | M      | M      |
+| Send XLM + negative validation (§3, §4)                 | M   | M        | M      | M      |
+| Receive address + QR + copy (§6)                        | M   | M        | M      | M      |
+| Trustlines add / send / remove (§5)                     | M   | M        | M      | M      |
+| History + pagination (§7)                               | M   | M        | M      | M      |
+| Log out + backup round-trip (§8)                        | M   | M        | M      | M      |
+| Status page + build info (§11)                          | M   | M        | M      | M      |
+| Environment guard / network config (§9, §10)            | G   | G        | G      | G      |
+| Asset search / StreamPay / anchors/federation (§13–§17) | M   | M        | M      | M      |
+
+### Known gaps and links to coverage work
+
+- **Cross-browser automation:** the Playwright suite is Chromium-only at a
+  fixed 1280×800 viewport (`playwright.config.ts`; see
+  `docs/e2e-playwright.md`). Firefox, mobile Chromium, and mobile WebKit are
+  manual. Adding browser projects is a maintainer decision (CI/deploy config).
+- **Component tests:** only `tests/logout-confirm.test.tsx` renders a
+  component (jsdom). Most UI behaviour is verified through Playwright; deeper
+  component coverage is tracked in the contributor backlog.
+- **Coverage reporting:** Vitest coverage is configured in `vitest.config.ts`
+  but not gated in CI. Enforcing a threshold is a CI/maintainer change.
+- **Environment guard / mainnet switch (§9, §10):** `lib/env.ts` unit tests
+  cover validation, but the built app's failure message and mainnet config
+  switch are manual and not automated end to end.
+- **Testnet resets:** a Stellar testnet reset deletes balances/accounts and
+  trustlines. Re-fund throwaway accounts with Friendbot and re-add test
+  trustlines before running manual sections; record the reset in the release
+  PR.
 
 ## 1. Create a wallet and fund it
 
@@ -131,6 +248,9 @@ you choose, and signs locally.
       DevTools → Network → document response headers: the
       `Content-Security-Policy` header is present and the app works with it
       (no console CSP violations on any page).
+- [ ] Also confirm `Strict-Transport-Security`, `X-Content-Type-Options`,
+      `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy`
+      on the published deploy document.
 
 ## 12. Property / fuzz validation suite (automated)
 

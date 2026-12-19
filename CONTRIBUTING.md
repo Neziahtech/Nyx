@@ -27,6 +27,18 @@ npm run build
 All four must pass; CI runs the same set (plus `npm audit`). Pre-commit
 hooks auto-format staged files with Prettier and run ESLint fixes.
 
+Before you open the PR:
+
+- Add your change to the `[Unreleased]` section of
+  [CHANGELOG.md](CHANGELOG.md#changelog-process) (user-facing entry; do not
+  disclose unpatched security details).
+- Check which flows your change affects in the
+  [regression matrix](docs/testing-checklist.md#regression-matrix) and run
+  the matching manual steps from
+  [docs/testing-checklist.md](docs/testing-checklist.md).
+- Read the [release runbook](docs/release.md) if your change could affect a
+  release; build, deploy, and CSP changes are maintainer-only.
+
 ## Conventions
 
 - **Branches:** `main` is always working. Feature branches:
@@ -72,6 +84,22 @@ to key, session, or signing code without maintainer review.
 in `lib/stellar/` need maintainer review and are not scoped as Wave issues.
 Tests for them are very welcome. `main` is protected: CI must pass and a
 maintainer must approve before merge.
+
+## Release and changelog discipline
+
+Every release follows [docs/release.md](docs/release.md): pre-release checks,
+testnet smoke flows, deploy-preview and production verification, rollback
+decision points, and post-release monitoring. Steps marked maintainer-only
+(deploy, build config, CSP, tags) are not done by contributors.
+
+The [regression matrix](docs/testing-checklist.md#regression-matrix) maps
+core flows across browsers/viewports and wallet states with automated/manual
+coverage and known gaps. Update it when you add coverage or find a gap.
+
+CHANGELOG entries follow the process at the bottom of
+[CHANGELOG.md](CHANGELOG.md#changelog-process): Unreleased discipline,
+user-facing wording, security disclosure aligned with [SECURITY.md](SECURITY.md),
+and pre-mainnet `0.x` versioning.
 
 ## Pull requests
 

@@ -214,13 +214,13 @@ export function describeSubmitError(error: unknown): string {
     return "The network rejected the signature. This transaction is not valid for this account and network.";
   }
 
-  if (ops.includes("op_no_trust_line")) {
+  if (ops.includes("op_no_trust_line") || ops.includes("op_no_trust")) {
     return "The recipient does not have a trustline for this asset. Ask them to add a trustline for it first, then send again.";
   }
   if (ops.includes("op_account_not_found") || ops.includes("op_no_destination")) {
     return "The destination account does not exist yet. It must be funded (at least 1 XLM) before it can receive assets.";
   }
-  if (ops.includes("op_line_not_authorized") || ops.includes("op_no_trust")) {
+  if (ops.includes("op_line_not_authorized") || ops.includes("op_not_authorized")) {
     return "The asset issuer has not authorized this transfer for the recipient.";
   }
   if (ops.includes("op_underfunded")) {
@@ -282,7 +282,7 @@ export interface HistoryPage {
 interface PaymentLike {
   id: string;
   paging_token?: string;
-  type_contains?: string;
+  type?: string;
   transaction_hash: string;
   transaction_successful: boolean;
   created_at: string;
@@ -310,11 +310,20 @@ export async function fetchHistoryPage(
   if (cursor) call = call.cursor(cursor);
 
   // Reads are safe to repeat; retry transient Horizon failures here.
-  const page = await withReadRetry(() => withTimeout(call.call()));
+  // A brand-new account has no payment history yet and Horizon answers 404;
+  // treat that as an empty page instead of a network failure.
+  let page: unknown;
+  try {
+    page = await withReadRetry(() => withTimeout(call.call()));
+  } catch (error) {
+    if (horizonStatus(error) === 404) {
+      return { entries: [], nextCursor: null };
+    }
+    throw error;
+  }
 
-  const records = (page.records as unknown as PaymentLike[]).filter(
-    (p) => p.type_contains === "payment" && p.from && p.to
-  );
+  const pageRecords = (page as { records: PaymentLike[] }).records;
+  const records = pageRecords.filter((p) => p.type === "payment" && p.from && p.to);
 
   // Memos live on the parent transaction: fetch unique hashes in parallel,
   // skipping failures so a bad memo lookup can't blank the whole list.
@@ -380,9 +389,9 @@ export async function fetchHistoryPage(
   // instead), so against real Horizon there is no next href to parse.
   // A full page means there may be older records: resume from the last
   // record's paging token. A short page is the end of history.
-  const lastPagingToken = (page.records as unknown as PaymentLike[]).at(-1)?.paging_token;
+  const lastPagingToken = pageRecords.at(-1)?.paging_token;
   const fallbackCursor =
-    page.records.length >= 20 && typeof lastPagingToken === "string"
+    pageRecords.length >= 20 && typeof lastPagingToken === "string"
       ? lastPagingToken
       : null;
 

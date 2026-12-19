@@ -15,7 +15,7 @@ test("unfunded account shows the empty state and Friendbot link", async ({
   await mockHorizon(page, new URL(baseURL!).origin, { account: "unfunded" });
   await createWalletViaUi(page);
 
-  await expect(page.getByRole("heading", { name: "Balance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Balance", exact: true })).toBeVisible();
   await expect(page.getByText(/doesn't exist on the testnet network yet/)).toBeVisible();
 
   // Friendbot funding is in-app now (#183): a button, not an external link.
@@ -72,5 +72,5 @@ test("Horizon 500 surfaces the plain-language error with Retry", async ({
       )
       .first()
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
 });

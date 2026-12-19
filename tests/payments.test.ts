@@ -237,6 +237,18 @@ describe("describeSubmitError", () => {
     ).toMatch(/recipient does not have a trustline/);
   });
 
+  it("maps real Horizon op_no_trust to the missing-trustline message", () => {
+    expect(describeSubmitError(horizonError({ operations: ["op_no_trust"] }))).toMatch(
+      /recipient does not have a trustline/
+    );
+  });
+
+  it("keeps op_not_authorized for the issuer-authorization message", () => {
+    expect(
+      describeSubmitError(horizonError({ operations: ["op_not_authorized"] }))
+    ).toMatch(/issuer has not authorized/);
+  });
+
   it("explains an unfunded destination", () => {
     expect(
       describeSubmitError(horizonError({ operations: ["op_account_not_found"] }))
@@ -255,7 +267,7 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
       {
         id: "1",
         paging_token: "1",
-        type_contains: "payment",
+        type: "payment",
         transaction_hash: "HASH1",
         transaction_successful: true,
         created_at: "2026-01-01T00:00:00Z",
@@ -267,7 +279,7 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
       {
         id: "2",
         paging_token: "2",
-        type_contains: "payment",
+        type: "payment",
         transaction_hash: "HASH2",
         transaction_successful: false,
         created_at: "2026-01-02T00:00:00Z",
@@ -281,7 +293,7 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
       {
         id: "3",
         paging_token: "3",
-        type_contains: "manage_data",
+        type: "manage_data",
         transaction_hash: "HASH3",
         transaction_successful: true,
         created_at: "2026-01-03T00:00:00Z",
@@ -321,6 +333,36 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
     expect(received.memo).toBeUndefined();
   });
 
+  it("includes real Horizon payment records that use type without type_contains", async () => {
+    mockCall.mockResolvedValue({
+      records: [
+        {
+          id: "real-1",
+          paging_token: "real-1",
+          type: "payment",
+          transaction_hash: "HASH1",
+          transaction_successful: true,
+          created_at: "2026-01-04T00:00:00Z",
+          from: SOURCE,
+          to: DEST,
+          asset_type: "native",
+          amount: "25.0000000",
+        },
+      ],
+      _links: {},
+    });
+
+    const page = await fetchHistoryPage(SOURCE);
+
+    expect(page.entries).toHaveLength(1);
+    expect(page.entries[0]).toMatchObject({
+      id: "real-1",
+      direction: "sent",
+      amount: "25.0000000",
+      memo: "hi",
+    });
+  });
+
   it("extracts the cursor for the next page", async () => {
     mockCall.mockResolvedValue(pageFixture);
     const page = await fetchHistoryPage(SOURCE);
@@ -333,7 +375,7 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
       records: Array.from({ length: 20 }, (_, i) => ({
         id: String(i + 1),
         paging_token: `tok-${i + 1}`,
-        type_contains: "payment",
+        type: "payment",
         transaction_hash: `HASH${i + 1}`,
         transaction_successful: true,
         created_at: "2026-01-01T00:00:00Z",
@@ -352,6 +394,13 @@ describe("fetchHistoryPage (mocked Horizon)", () => {
     mockCall.mockResolvedValue({ records: [], _links: {} });
     const page = await fetchHistoryPage(SOURCE, "cur-999");
     expect(mockPaymentsBuilder.cursor).toHaveBeenCalledWith("cur-999");
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("treats a Horizon 404 as an empty history (unfunded/new account)", async () => {
+    mockCall.mockRejectedValue({ response: { status: 404 } });
+    const page = await fetchHistoryPage(SOURCE);
+    expect(page.entries).toEqual([]);
     expect(page.nextCursor).toBeNull();
   });
 });

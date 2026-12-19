@@ -47,6 +47,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Release runbook and regression matrix**: `docs/release.md` is now a
+  step-by-step runbook with owners, preview/production verification, rollback
+  decision points, and post-release monitoring; `docs/testing-checklist.md`
+  maps core flows × browsers/viewports × wallet states with automated/manual
+  coverage and explicit gaps. No workflow/deploy config changed.
 - **Upgraded vitest to 3.2.7** (from 2.1.9). Config and APIs needed no
   changes; the suite (86 tests), lint, typecheck, and the production build
   all pass on it, and CI's Node 20 stays supported. This clears the old
@@ -139,3 +144,38 @@ wallet for testnet, ready to grow into bill payments and fiat off-ramping.
 [unreleased]: https://github.com/Neziahtech/Nyx/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/Neziahtech/Nyx/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Neziahtech/Nyx/releases/tag/v0.1.0
+
+## Changelog process
+
+This process is part of the release discipline in
+[docs/release.md](docs/release.md). Keep it short and follow it on every PR.
+
+- **Unreleased discipline.** Every user-visible or maintainer-relevant change
+  lands under `## [Unreleased]` in the same PR that makes it — not in a later
+  "changelog" PR. Use Keep a Changelog groups: `Added`, `Changed`,
+  `Deprecated`, `Removed`, `Fixed`, `Security`. At release time the
+  maintainer moves the entries under a dated `## [X.Y.Z] - YYYY-MM-DD`
+  heading and starts a fresh empty `[Unreleased]` section.
+- **User-facing vs internal entries.** Write one line a wallet user can
+  understand: what changed and why it matters. Internal-only changes (test
+  refactors, docs typos, CI chore that does not change behaviour) are
+  optional; include them only when a maintainer or contributor would need
+  them to understand a release. Reference the issue or PR number when useful.
+  Never include secrets, private keys, signed payloads, or personal data.
+- **Security fixes and disclosure.** Security entries follow
+  [SECURITY.md](SECURITY.md): do not disclose an unpatched vulnerability in a
+  public PR or in `[Unreleased]`. Land the fix privately or with a
+  maintainer-coordinated PR, deploy the fixed build, and only then add a
+  `### Security` entry that says what was fixed and which versions are
+  affected — without exploit steps. Credit reporters only with their
+  permission. If a GitHub advisory or CVE exists, link it. When in doubt, ask
+  a maintainer through GitHub private vulnerability reporting instead of
+  writing the detail in the changelog.
+- **Versioning before mainnet.** Nyx is pre-mainnet and testnet-only, so
+  versions are `0.x.y` under Semantic Versioning as adapted for pre-release
+  software: breaking changes may land in a minor bump (`0.2.0` → `0.3.0`),
+  fixes and small additions in a patch (`0.2.0` → `0.2.1`), and `1.0.0` is
+  reserved for a mainnet-ready release after the professional review of
+  `lib/wallet/`. Tags are annotated `vX.Y.Z` and match `package.json`.
+  Changing the versioning scheme is a maintainer decision, not a
+  contributor change.
