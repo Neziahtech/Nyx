@@ -70,6 +70,14 @@ in [docs/adr/README.md](adr/README.md); new ones start from the
 7. The dashboard refreshes (rate-limited to ≥10s between polls) and the
    history list re-fetches the first page.
 
+## Privacy design
+
+[privacy.md](privacy.md) maps every outbound request and its observers
+(Horizon, hosting, federation domains, anchors, Soroban RPC), separates
+locked/unlocked/background-tab states, evaluates minimisation options and
+their limits, and lists a prioritised maintainer backlog. It is design-only;
+network-send behaviour is unchanged.
+
 ## Key invariants
 
 - **UI never talks to Horizon directly, and only `lib/wallet/` touches key
