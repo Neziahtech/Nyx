@@ -246,15 +246,9 @@ describe("listing trustlines (getBalances / getReserveInfo)", () => {
     expect(balances[0].limit).toBeUndefined();
   });
 
-  it("KNOWN GAP pin: getBalances drops buying/selling liabilities", () => {
-    // Current behaviour, pinned deliberately: Horizon reports liabilities
-    // per trustline and Stellar blocks removal while they are non-zero, but
-    // getBalances does not carry them through, and the remove builder only
-    // receives `balance`. So a zero-balance trustline with open offers
-    // looks removable here and builds a limit-0 tx the network then rejects
-    // (op_invalid_limit, mapped below). Surfacing liabilities on Balance
-    // and blocking removal on them is the follow-up; when it lands, this
-    // pin should flip to expecting the fields (and the block).
+  it("getBalances surfaces buying/selling liabilities and available (#52)", () => {
+    // Former KNOWN GAP pin, flipped by issue #52: liabilities are now
+    // carried through and available = balance − selling liabilities.
     const withLiabilities = {
       subentry_count: 1,
       balances: [
@@ -271,23 +265,14 @@ describe("listing trustlines (getBalances / getReserveInfo)", () => {
       ],
     } as unknown as AccountRecord;
 
-    const usdc = getBalances(withLiabilities)[1];
-    expect(usdc).toEqual({
-      assetCode: "USDC",
-      assetIssuer: ISSUER,
-      total: "0.0000000",
-      limit: "922337203685.4775807",
-    });
-    expect(usdc).not.toHaveProperty("buyingLiabilities");
-    expect(usdc).not.toHaveProperty("sellingLiabilities");
-    expect(usdc).not.toHaveProperty("buying_liabilities");
-    expect(usdc).not.toHaveProperty("selling_liabilities");
-
-    // The downstream consequence: removal builds on the zero balance alone.
-    const op = onlyOp(
-      buildRemoveTrustlineTransaction({ ...addParams, balance: usdc.total })
+    const reserve = getReserveInfo(withLiabilities);
+    const usdc = getBalances(withLiabilities, reserve.breakdown)[1];
+    expect(usdc.buyingLiabilities).toBe("2.5000000");
+    expect(usdc.sellingLiabilities).toBe("1.2500000");
+    expect(usdc.available).toBe("0"); // clamped; shortfall in breakdown
+    expect(reserve.breakdown?.assets.find((a) => a.assetCode === "USDC")?.shortfall).toBe(
+      "1.25"
     );
-    expect(op.limit).toBe("0.0000000");
   });
 
   it("reserve grows by 0.5 XLM per sub-entry (trustlines included)", () => {

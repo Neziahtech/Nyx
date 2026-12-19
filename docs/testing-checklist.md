@@ -310,43 +310,71 @@ go; asset search must only ever call the configured Horizon `/assets`.
       1.66.0 exact-pinned (maintainer-approved, Chromium only, no CI
       change in this PR); suite passes 3× locally with failure artefacts.
 
-## 18. Live incoming-payment watcher (issue #42)
+## 18. Orderbook viewer (issue #48, read-only)
 
-Automated coverage is `tests/watcher.test.ts` (fake transport: dedupe,
-backoff schedule/jitter, cursor resume, reconcile, cursor-expired fallback,
-catch-up cap, pause/resume, teardown, singleton registry, Horizon transport
-normalization). Run the manual steps below on testnet with two funded
-throwaway accounts (account A in Nyx, account B as sender).
+Automated: `tests/orderbook.test.ts` (normal/empty/one-sided/large/
+repeating-decimal fixtures, exact spread, reciprocal swap). Live Horizon
+comparison recorded 2026-12-18 during development (public testnet,
+read-only API, not a UI pass): XLM/USDC
+(`GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) best bid
+0.1080000, best ask 0.1188000 — the parser reproduces these rationals
+exactly from the recorded fixture shape.
 
-- [ ] Unlock account A on the dashboard. The header shows **Live** (green
-      token badge) beside the network badge.
-- [ ] From account B, send XLM to account A while watching. Within a few
-      seconds the balance updates and the incoming row appears at the top of
-      Activity with no page reload — exactly once.
-- [ ] Send a rapid burst of payments from B (e.g. 5–10 in a row). Every
-      payment appears once in Activity, the balance matches Horizon, and no
-      duplicate rows appear.
-- [ ] With DevTools → Network set to offline mid-watch, the header shows
-      **Reconnecting** or **Offline** (design tokens, not color alone — text
-      is present). Restore the network: it returns to **Live** and catches
-      up with no missed or duplicated payments.
-- [ ] Lock the wallet. No header watcher requests continue in DevTools
-      (document/operation polls stop), and after unlocking no stale account
-      data from the locked period is shown.
-- [ ] Hide the tab (switch away) for a minute, then return. No polls run
-      while hidden; on return the badge catches up and missed payments heal.
-- [ ] Simulate a long sleep beyond the catch-up cap (or wait for more than
-      50 operations while away): the balance shows the latest authoritative
-      state and the balance area shows **"Showing latest — more than 50
-      updates happened while away."** with no partial replay.
-- [ ] Force an invalid cursor in localStorage
-      (`nyx.watcher.cursor.v1:testnet:<G…>` → `not-a-cursor`) and reload: if
-      Horizon rejects the cursor with HTTP 400/410, the watcher falls back
-      visibly ("update cursor expired") and reconciles to the authoritative
-      balance.
-- [ ] Confirm a trustline change from another account/profile triggers a
-      balance refresh (not only payments), and account merge is ignored by
-      the UI without crashing.
-- [ ] Navigate between Dashboard, Send, Receive, Trustlines, and back:
-      DevTools shows only one watcher operation-poll loop per account+network
-      (no multiplied subscriptions).
+- [ ] Market tab → pick a held/trusted pair → bids/asks match Horizon
+      `/order_book` for the same pair; full issuers shown; pair in URL
+      survives reload/share.
+- [ ] Swap pair direction → prices invert; empty/one-sided pair shows the
+      explicit state, not zeroes; stale label appears after 30s hidden.
+- [ ] Polling pauses while tab hidden or wallet locked.
+
+## 19. Swap quote explorer (issue #49, read-only)
+
+Automated: `tests/paths.test.ts` (multi-hop, no-path, trustline,
+untrusted-only, pool-share exclusion, boundary, slippage bounds). Live
+Horizon comparison recorded 2026-12-18 (read-only API): strict-send
+10 XLM → USDC (issuer above) returned destination 22.2679888 with an
+empty path — note this routes through pool liquidity and need not match
+the orderbook mid-price; the UI displays Horizon's amounts verbatim.
+
+- [ ] Swap quotes tab → quote a liquid pair; hop-by-hop path, rate, and
+      expiry countdown show; expiry requotes; editing inputs discards the
+      old quote visibly; no execution button exists.
+- [ ] Destination without trustline, no-path pair, and unaffordable
+      strict-receive each show their distinct state.
+
+## 20. Balance breakdown (issue #52)
+
+Automated: `tests/reserves.test.ts` (subentry mixes, liabilities,
+exactly-at-minimum, sponsorship, base-reserve change, clamping).
+
+- [ ] Dashboard → available vs total per asset; expand "Why isn't it all
+      available?" → components reconcile to the total; estimated label
+      appears only when the ledger read fails (block Horizon to check).
+- [ ] Send form shows available-to-send context; amount above available
+      is blocked naming the available amount.
+
+## 21. Component test suite (issue #86)
+
+`tests/components/` runs on existing tooling only — vitest + jsdom +
+ReactDOM `act`, already in devDependencies. **No new devDependency was
+added**; Testing Library would need recorded maintainer approval first
+(the issue's approval gate). Queries are by role/label/text via
+`tests/components/helpers.tsx`, never by CSS class or snapshot, so
+blush-token changes cannot break selectors. Wallet/Horizon are mocked at
+the component boundary; no real seeds; offline and deterministic (no
+sleeps — microtask flushes and explicit promise resolution).
+
+Coverage: SendForm validation/submit-disabled/announced errors/
+exactly-once confirm + available context; BalanceList
+native/issued/zero/loading/empty/error + breakdown; HistoryList
+loading/empty/error/rows/pagination/async-after-unmount; WalletGate
+checking/locked/none/unlocked/public-path, auto-lock transition with no
+protected flash.
+
+Verified during development: deliberately breaking a validation rule
+(memo limit 28 → 2800 bytes) made the SendForm memo test fail; reverted.
+
+Adding a component test: create `tests/components/<name>.test.tsx` with
+`// @vitest-environment jsdom` on line 1, mock `WalletProvider` (and any
+Horizon module) with `vi.mock` + a mutable state object, render via
+`createHarness()`, and assert on roles/labels/text.

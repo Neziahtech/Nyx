@@ -22,6 +22,7 @@ import {
   type ReserveInfo,
 } from "../lib/stellar/account";
 import { submitSignedTransaction } from "../lib/stellar/payments";
+import { fetchNetworkReserveParams } from "../lib/stellar/reserves";
 import {
   getPublicKey as sessionPublicKey,
   isUnlocked,
@@ -32,37 +33,11 @@ import {
 } from "../lib/wallet/session";
 import { logoutWallet, walletStored } from "../lib/wallet/wallet";
 import { friendlyErrorMessage } from "../lib/errors";
-import { stellarConfig } from "../lib/stellar/config";
 import {
-  createHorizonTransport,
-  createLocalStorageCursorStore,
-  eventDedupeKey,
-  WatcherRegistry,
-  type ConnectionState,
-  type WatcherEvent,
-} from "../lib/stellar/watcher";
-
-/** One shared watcher registry: route changes never multiply subscriptions. */
-const watcherRegistry = new WatcherRegistry();
-
-/** Keep the in-memory live event list bounded; older rows come from Horizon. */
-const MAX_LIVE_EVENTS = 100;
-
-function mergeLiveEvents(
-  previous: WatcherEvent[],
-  incoming: WatcherEvent[]
-): WatcherEvent[] {
-  if (incoming.length === 0) return previous;
-  const seen = new Set(previous.map(eventDedupeKey));
-  const merged = [...previous];
-  for (const event of incoming) {
-    const key = eventDedupeKey(event);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    merged.push(event);
-  }
-  return merged.slice(-MAX_LIVE_EVENTS);
-}
+  clearAccountLabel as clearStoredAccountLabel,
+  loadAccountLabel,
+  saveAccountLabel,
+} from "../lib/account-label";
 
 /**
  * Where the self-custody wallet is in its lifecycle, independent of the
@@ -81,6 +56,10 @@ interface WalletContextValue {
   account: AccountRecord | null;
   balances: Balance[];
   reserve: ReserveInfo | null;
+  /** Optional device-local nickname, always alongside the public address. */
+  accountLabel: string | null;
+  setAccountLabel: (label: string) => void;
+  clearAccountLabel: () => void;
   /** The account has no on-chain record yet (needs funding). */
   notFunded: boolean;
   status: AccountStatus;
@@ -108,6 +87,7 @@ const WalletContext = createContext<WalletContextValue | null>(null);
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [walletStatus, setWalletStatus] = useState<WalletStatus>("checking");
   const [publicKey, setPublicKey] = useState<string | null>(null);
+  const [accountLabel, setAccountLabelState] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountRecord | null>(null);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [reserve, setReserve] = useState<ReserveInfo | null>(null);
@@ -142,10 +122,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setStatus("loading");
       setError(null);
       try {
-        const loaded = await loadAccount(address);
+        const [loaded, reserveParams] = await Promise.all([
+          loadAccount(address),
+          fetchNetworkReserveParams(),
+        ]);
+        const reserveInfo = getReserveInfo(loaded, reserveParams);
         setAccount(loaded);
-        setBalances(getBalances(loaded));
-        setReserve(getReserveInfo(loaded));
+        setBalances(getBalances(loaded, reserveInfo.breakdown));
+        setReserve(reserveInfo);
         setNotFunded(false);
         setFetchedAt(Date.now());
         setStatus("ready");
@@ -200,11 +184,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const key = sessionPublicKey();
       if (key) {
         setPublicKey(key);
+        setAccountLabelState(loadAccountLabel(key));
         keyRef.current = key;
         void refresh(key);
       }
     } else {
       setPublicKey(null);
+      setAccountLabelState(null);
       keyRef.current = null;
       clearAccountState();
     }
@@ -296,8 +282,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
     setWalletStatus("none");
     setPublicKey(null);
+    setAccountLabelState(null);
+    clearStoredAccountLabel();
     clearAccountState();
   }, [clearAccountState, publicKey]);
+
+  const setAccountLabel = useCallback((label: string) => {
+    const key = keyRef.current;
+    if (!key) return;
+    setAccountLabelState(saveAccountLabel(key, label));
+  }, []);
+
+  const clearAccountLabel = useCallback(() => {
+    clearStoredAccountLabel();
+    setAccountLabelState(null);
+  }, []);
 
   const signAndSubmit = useCallback(async (tx: Transaction): Promise<string> => {
     // Throws WalletLockedError if the session auto-locked mid-form; the gate
@@ -309,6 +308,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       publicKey,
+      accountLabel,
+      setAccountLabel,
+      clearAccountLabel,
       walletStatus,
       account,
       balances,
@@ -328,6 +330,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }),
     [
       publicKey,
+      accountLabel,
+      setAccountLabel,
+      clearAccountLabel,
       walletStatus,
       account,
       balances,

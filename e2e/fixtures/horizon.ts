@@ -527,6 +527,26 @@ export async function mockHorizon(
       return;
     }
 
+    // GET /ledgers?order=desc&limit=1 — base reserve/fee for the exact
+    // minimum-balance breakdown (#52, lib/stellar/reserves.ts).
+    if (method === "GET" && segments.length === 1 && segments[0] === "ledgers") {
+      await fulfillJson(route, 200, {
+        _links: { self: { href: url.href } },
+        _embedded: {
+          records: [
+            {
+              id: "123456",
+              paging_token: "123456",
+              sequence: 123456,
+              base_fee_in_stroops: 100,
+              base_reserve_in_stroops: 5000000,
+            },
+          ],
+        },
+      });
+      return;
+    }
+
     // GET /fee_stats — send review fee estimate.
     if (method === "GET" && segments.length === 1 && segments[0] === "fee_stats") {
       await fulfillJson(route, 200, {

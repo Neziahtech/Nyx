@@ -2,6 +2,14 @@ import { Horizon } from "@stellar/stellar-sdk";
 
 import { horizon, withTimeout } from "./client";
 import { describeHorizonReadError, horizonStatus, withReadRetry } from "./retry";
+import {
+  computeReserveBreakdown,
+  ESTIMATED_BASE_RESERVE_STROOPS,
+  type NetworkReserveParams,
+  type RawReserveAccount,
+  type ReserveBreakdown,
+} from "./reserves";
+import { stroopsToAmount } from "./validation";
 
 /**
  * Loading accounts, balances, and reserve information from Horizon.
@@ -49,6 +57,12 @@ export interface Balance {
   total: string;
   /** Trustline limit, as a decimal string; undefined for XLM. */
   limit?: string;
+  /** Amount committed to open offers selling this asset. */
+  sellingLiabilities?: string;
+  /** Amount this account is set to receive from open offers. */
+  buyingLiabilities?: string;
+  /** Available-to-send after reserves (XLM) and selling liabilities. */
+  available?: string;
 }
 
 /** Shape shared by the native and issued-asset members of Horizon's balance union. */
@@ -58,66 +72,90 @@ interface RawBalanceLine {
   limit?: string;
   asset_code?: string;
   asset_issuer?: string;
+  selling_liabilities?: string;
+  buying_liabilities?: string;
 }
 
 /**
  * Extract XLM and issued-asset balances from a loaded account.
  * Liquidity-pool share entries are skipped (Nyx does not trade pools yet).
  */
-export function getBalances(account: AccountRecord): Balance[] {
-  // The generated union types differ slightly across SDK versions; the
-  // on-wire shape is stable, so we read it through the documented fields.
+export function getBalances(
+  account: AccountRecord,
+  breakdown?: ReserveBreakdown
+): Balance[] {
   const lines = account.balances as unknown as RawBalanceLine[];
   return lines
     .filter((b) => b.asset_type !== "liquidity_pool")
     .map((b) => {
+      const avail = breakdown?.assets.find(
+        (a) =>
+          a.assetCode === (b.asset_type === "native" ? "native" : b.asset_code) &&
+          (a.assetIssuer ?? undefined) === b.asset_issuer
+      );
+      const common = {
+        sellingLiabilities: b.selling_liabilities ?? "0",
+        buyingLiabilities: b.buying_liabilities ?? "0",
+        available: avail?.available ?? b.balance,
+      };
       if (b.asset_type === "native") {
-        return { assetCode: "native", total: b.balance };
+        return { assetCode: "native", total: b.balance, ...common };
       }
       return {
         assetCode: b.asset_code ?? "?",
         assetIssuer: b.asset_issuer,
         total: b.balance,
         limit: b.limit,
+        ...common,
       };
     });
 }
 
 /**
- * Compute the XLM locked up in reserves.
- *
- * On the network Nyx targets, holding an account costs a 1 XLM base reserve
- * plus 0.5 XLM per sub-entry (trustline, offer, or signer), so spendable XLM
- * is lower than the total. The dashboard shows this so users understand the
- * difference.
+ * Reserve summary for display. Exact math lives in `reserves.ts`
+ * (issue #52): minimum balance = (2 + subentries − sponsored +
+ * sponsoring) × base reserve, with the base reserve read from Horizon
+ * ledger data. When params are unavailable the breakdown is computed
+ * with the labelled estimated fallback — never silently hard-coded.
  */
 export interface ReserveInfo {
-  /** Flat reserve for the account itself, in XLM. */
+  /** Account component: 2 × base reserve, in XLM. */
   baseReserveXlm: string;
-  /** Reserve added per trustline/sub-entry, in XLM. */
+  /** Reserve per sub-entry (the base reserve), in XLM. */
   perEntryReserveXlm: string;
-  /** Number of sub-entries (trustlines, offers, signers) on the account. */
   subentryCount: number;
-  /** Total XLM locked in reserves, as a decimal string. */
+  /** Minimum balance locked in reserves, decimal string. */
   totalReserved: string;
+  /** True when base reserve is the estimated fallback. */
+  estimated?: boolean;
+  breakdown?: ReserveBreakdown;
 }
 
-/** Base account reserve, in XLM. */
-export const BASE_RESERVE_XLM = 1;
-/** Reserve per trustline/sub-entry, in XLM. */
-export const PER_ENTRY_RESERVE_XLM = 0.5;
-
 /**
- * Compute the account's reserved XLM: 1 XLM base + 0.5 XLM per sub-entry.
- * Pure function of the loaded account; cannot throw.
+ * Compute reserve info. Pass live `params` from
+ * `fetchNetworkReserveParams()`; without them the result is estimated
+ * and says so.
  */
-export function getReserveInfo(account: AccountRecord): ReserveInfo {
-  const subentryCount = Number(account.subentry_count ?? 0);
-  const total = BASE_RESERVE_XLM + PER_ENTRY_RESERVE_XLM * subentryCount;
+export function getReserveInfo(
+  account: AccountRecord,
+  params?: Pick<NetworkReserveParams, "baseReserveStroops" | "estimated">
+): ReserveInfo {
+  const breakdown = computeReserveBreakdown(
+    account as unknown as RawReserveAccount,
+    params ?? {
+      baseReserveStroops: ESTIMATED_BASE_RESERVE_STROOPS,
+      estimated: true,
+    }
+  );
   return {
-    baseReserveXlm: String(BASE_RESERVE_XLM),
-    perEntryReserveXlm: String(PER_ENTRY_RESERVE_XLM),
-    subentryCount,
-    totalReserved: total.toFixed(7),
+    baseReserveXlm: stroopsToAmount(breakdown.accountComponentStroops),
+    perEntryReserveXlm: breakdown.baseReserve,
+    subentryCount: breakdown.subentryCount,
+    totalReserved: breakdown.minimumBalanceStroops
+      .toString()
+      .padStart(8, "0")
+      .replace(/(\d+)(\d{7})$/, "$1.$2"),
+    estimated: breakdown.estimated,
+    breakdown,
   };
 }
