@@ -308,6 +308,90 @@ Users get trustworthy, expiring quotes and an honest explanation of
 slippage today; the signing surface does not grow until a maintainer
 implements the steps above.
 
+## ADR — Fee estimator with BigInt stroop display (issue #39)
+
+- **Status:** accepted (Wave 13, issue #39)
+- **Date:** 2026-12-18
+
+### Context
+
+Stellar fees are tiny until congestion makes the base fee surge; Nyx users
+currently get no context for what a payment will cost or why it might stall.
+A read-only estimator using Horizon fee stats gives honest expectations and
+prepares a clean interface for maintainers to wire into building later.
+
+### Decision
+
+Ship a **UI-free** fee module at `lib/stellar/fees.ts` that fetches Horizon
+`fee_stats`, parses percentiles (p10–p99, mode, last ledger base fee) as
+BigInt stroops, and derives three labelled tiers (economy/standard/priority).
+The module handles stale data, fetch failure, and absurd values by falling
+back to a clearly-labelled base-fee display. The send review area shows the
+selected tier's fee in stroops and XLM (exact 7-decimal formatting, no floats),
+along with ledger capacity/congestion context and a data-freshness timestamp.
+
+### Interface for maintainers
+
+The estimator exposes a single public function `getFeeTiers()` that returns:
+
+- **tiers**: An array of three `FeeTier` objects, each with:
+  - `label`: "economy" \| "standard" \| "priority"
+  - `stroops`: `bigint` — the fee in stroops (1 XLM = 10_000_000 stroops)
+  - `xlm`: `string` — exact 7-decimal formatting with no floats
+  - `percentile`: `number` — the percentile this tier derives from (10, 50, or 99)
+
+- **fresh**: `boolean` — true if the data is fresher than the stale threshold (5 minutes)
+- **stale**: `boolean` — true if the data is older than the stale threshold
+- **freshness**: `string` — human-readable age, e.g. "42s ago" or "stale"
+- **error**: `string | null` — error message when the fetch failed entirely
+
+**Tier derivation logic** (deterministic from fee stats):
+
+- `economy` = max(p10, effectiveBase) — lowest reasonable fee
+- `standard` = max(p50, p25, effectiveBase) — typical fee
+- `priority` = max(p99, mode, effectiveBase) — high congestion fee
+
+Where `effectiveBase` is the last-ledger base fee if reasonable, or a
+conservative sentinel (1000 stroops) when the fetched values are zero
+or non-numeric.
+
+- When p50 ≫ base fee (surge), the tiers are visibly different.
+- When p50 ≈ base fee (flat network), the tiers collapse gracefully — they
+  remain distinct labels but show similar values.
+
+### Failure behaviour
+
+- **Fetch failure** (network timeout, Horizon down): all three tiers fall back to
+  a sentinel of 1000 stroops (labelled "base fee (estimated)"), `fresh: false`,
+  `stale: false`, `freshness: "fetch failed"`, and `error` set to the Horizon
+  error message. The UI should display this as a clearly-labelled base fee.
+- **Stale data** (older than 5 minutes): tiers are still derived but
+  `stale: true` is flagged so the UI can show a warning banner beside the
+  fee display.
+- **Absurd values** (zero, overflow, non-numeric in percentiles): those tiers
+  collapse to the base fee sentinel with a clear label; other tiers may still
+  use valid percentile values.
+
+### How a maintainer would pass the chosen fee into transaction building
+
+1. On the review screen, the UI shows the three tiers and the user selects
+   one (e.g. via radio buttons or a dropdown with labels "Economy", "Standard",
+   "Priority").
+2. The maintainer passes the chosen tier's `stroops` value to
+   `payments.buildSendTransaction()` via the `baseFee` parameter.
+3. The builder uses `baseFee ?? BASE_FEE` as the transaction fee, so if the
+   maintainer passes `undefined`, the protocol base fee is used as fallback.
+4. `estimateFeeXlm(operations, baseFeeStroops)` can be used to display the
+   estimated XLM cost for the selected tier.
+
+### Failure modes handled by the estimator (not the builder)
+
+- If `getFeeTiers()` returns `error` set, the UI shows the fallback base-fee
+  display and does not attempt to build the transaction with an invalid fee.
+- If `stale` is true, the UI shows a warning that the fee data may be outdated.
+- The builder itself still validates the fee against the network (rejected
+  with `tx_insufficient_fee` if the fee was too low at submission time).
+
 ## Balance breakdown and minimum-balance math (#52)
 
 `lib/stellar/reserves.ts` is the single source of truth:
@@ -317,6 +401,26 @@ minimum balance = (2 + subentries − sponsored + sponsoring) × base reserve
 available XLM   = total − minimum balance − selling liabilities
 available asset = balance − selling liabilities
 ```
+
+- Subentries are Horizon's authoritative `subentry_count` (trustlines
+  including pool-share trustlines, offers, extra signers, data entries);
+  composition is derived best-effort for display, offers as the
+  remainder. Claimable balances are not claimant subentries.
+- Buying liabilities never reduce available (they are amounts set to be
+  _received_); subtracting them would double-count.
+- Base reserve and base fee are read from the latest Horizon ledger
+  (`base_reserve_in_stroops`); on failure the breakdown uses 0.5 XLM and
+  is labelled **estimated** everywhere it renders — never silent.
+- Reconciliation holds to the stroop before clamping:
+  `availableRaw + minimum balance + selling liabilities = total`.
+  Negative available clamps to zero with an explicit shortfall.
+- Sponsorship (`num_sponsoring` / `num_sponsored`) is included in the
+  formula and shown in the breakdown when present.
+- Protocol sources: Stellar documentation, "Minimum Balance" and
+  "Liabilities" (developers.stellar.org); Horizon account/ledger
+  resources for `subentry_count`, `num_sponsoring`, `num_sponsored`,
+  `selling_liabilities`, `buying_liabilities`, and
+  `base_reserve_in_stroops`.
 
 - Subentries are Horizon's authoritative `subentry_count` (trustlines
   including pool-share trustlines, offers, extra signers, data entries);
