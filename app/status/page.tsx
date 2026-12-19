@@ -10,7 +10,6 @@ import { stellarConfig } from "../../lib/stellar/config";
 import { friendlyErrorMessage } from "../../lib/errors";
 import { Input } from "../../components/ui/Input";
 import { useWallet } from "../../components/WalletProvider";
-import { useWallet } from "../../components/WalletProvider";
 import {
   accountSummaryFilename,
   buildAccountSummary,
@@ -31,14 +30,12 @@ const BUILD_COMMIT = process.env.NEXT_PUBLIC_COMMIT_SHA ?? "local";
 type CheckState = "idle" | "checking" | "ok" | "error";
 
 export default function StatusPage() {
-  const { publicKey, accountLabel, setAccountLabel, clearAccountLabel } = useWallet();
+  const { publicKey, accountLabel, setAccountLabel, clearAccountLabel, walletStatus, balances, reserve, notFunded, status, fetchedAt } = useWallet();
   const [labelDraft, setLabelDraft] = useState(accountLabel ?? "");
   const [labelError, setLabelError] = useState<string | null>(null);
   const [state, setState] = useState<CheckState>("idle");
   const [detail, setDetail] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const { publicKey, walletStatus, balances, reserve, notFunded, status, fetchedAt } =
-    useWallet();
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sync local editor with wallet label from provider
