@@ -80,7 +80,7 @@ export function ContractMetadata() {
     <Card>
       <CardTitle>SEP-41 token metadata</CardTitle>
       <p className="mb-4 text-sm text-dim">
-        Inspect a Soroban token contract's metadata methods using read-only simulations.
+        Inspect metadata methods of a Soroban token contract using read-only simulations.
         No transaction is signed or submitted.
       </p>
       <form onSubmit={(event) => void inspect(event)} className="flex flex-col gap-3">
