@@ -61,7 +61,7 @@ export async function createWalletViaUi(page: Page): Promise<string> {
   // finalizeWallet encrypts (PBKDF2) then routes to the dashboard, which
   // loads balances from the mocked Horizon account fixture.
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Balance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Balance", exact: true })).toBeVisible();
   return publicKey as string;
 }
 
@@ -71,5 +71,5 @@ export async function unlockViaUi(page: Page): Promise<void> {
   await page.getByLabel("Password", { exact: true }).fill(TEST_PASSWORD);
   await page.getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Balance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Balance", exact: true })).toBeVisible();
 }
