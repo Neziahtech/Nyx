@@ -211,6 +211,24 @@ CI runs `npm audit --audit-level=high` as a **non-blocking advisory** step
 until the Next 15/16 major lands, per the decision recorded in CHANGELOG.
 The gate should be re-locked after each upgrade chain completes.
 
+## Browser storage persistence and eviction
+
+Nyx stores the encrypted keystore (`nyx.keystore.v1`) in browser
+`localStorage`. Under storage pressure, browsers may evict site data for
+origins that are not marked persistent, and users or browser privacy settings
+can clear site data at any time.
+
+- `lib/storage-health.ts` (surfaced on `/status`) queries only browser-level
+  Storage API metadata (`navigator.storage.persisted()`, `estimate()`, and
+  `persist()`). It **never** reads, inspects, displays, or logs
+  `localStorage` or the keystore blob.
+- Persistent storage reduces the chance of automatic browser eviction, but
+  **cannot** guarantee that site data will never be cleared. The secret-key
+  backup remains the only recovery path.
+- In unsupported browsers or restricted/private contexts where the Storage
+  API is unavailable or throws, the Status page reports honest `Unsupported`
+  or `Unknown` states without blocking wallet use.
+
 ## Open considerations (good contributions)
 
 - A transaction preview hash so users can cross-check what they sign.
