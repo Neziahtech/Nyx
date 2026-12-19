@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Card, CardTitle } from "./ui/Card";
 import { Button } from "./ui/Button";
+import { FormErrorSummary, type FormErrorItem } from "./ui/FormErrorSummary";
 import { Input } from "./ui/Input";
 import { useWallet } from "./WalletProvider";
 import {
@@ -100,6 +101,9 @@ export function SendForm() {
   const [feeXlm, setFeeXlm] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [submitCount, setSubmitCount] = useState(0);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const reviewErrorRef = useRef<HTMLDivElement>(null);
   const [lastRefresh, setLastRefresh] = useState(0);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [showAddressBook, setShowAddressBook] = useState(false);
@@ -298,12 +302,46 @@ export function SendForm() {
     return true;
   };
 
+  const summaryErrors = useMemo<FormErrorItem[]>(() => {
+    const items: FormErrorItem[] = [];
+    if (fieldErrors.destination) {
+      items.push({ fieldId: "send-destination", message: fieldErrors.destination });
+    }
+    if (fieldErrors.amount) {
+      items.push({ fieldId: "send-amount", message: fieldErrors.amount });
+    }
+    if (fieldErrors.memo) {
+      items.push({ fieldId: "send-memo", message: fieldErrors.memo });
+    }
+    if (error && stage === "form") {
+      items.push({ message: error });
+    }
+    return items;
+  }, [fieldErrors, error, stage]);
+
+  useEffect(() => {
+    if (submitCount === 0) return;
+    if (stage === "form") {
+      errorSummaryRef.current?.focus();
+    } else if (stage === "review") {
+      reviewErrorRef.current?.focus();
+    }
+    // Only move focus on an explicit submit failure, never while typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submitCount]);
+
   const goToReview = async () => {
     setError(null);
-    if (!validateFields()) return;
+    if (!validateFields()) {
+      setSubmitCount((c) => c + 1);
+      return;
+    }
     // Freshness is enforced here, not just at typing time: re-resolve on
     // entering review and block if the answer moved since confirmation.
-    if (!(await recheckFederation())) return;
+    if (!(await recheckFederation())) {
+      setSubmitCount((c) => c + 1);
+      return;
+    }
     setStage("review");
     try {
       setFeeXlm(estimateFeeXlm(1, await fetchBaseFee()));
@@ -352,6 +390,7 @@ export function SendForm() {
           `The network fee changed to ${liveFee} XLM. Review the new fee and confirm again.`
         );
         setStage("review");
+        setSubmitCount((c) => c + 1);
         return;
       }
 
@@ -383,6 +422,7 @@ export function SendForm() {
       if (e instanceof SequenceConflictError) void refresh();
       setError(friendlyError(e));
       setStage("review");
+      setSubmitCount((c) => c + 1);
     }
   };
 
@@ -480,16 +520,26 @@ export function SendForm() {
             <dd className="text-ink">{feeXlm ? `${feeXlm} XLM` : "unknown"}</dd>
           </div>
         </dl>
-        {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+        <FormErrorSummary
+          ref={reviewErrorRef}
+          title="Payment could not be completed:"
+          errors={error ? [{ message: error }] : []}
+          className="mt-3"
+        />
         <div className="mt-5 flex gap-3">
           <Button
+            type="button"
             variant="secondary"
             onClick={() => setStage("form")}
             disabled={stage === "sending"}
           >
             Back
           </Button>
-          <Button onClick={() => void confirmSend()} disabled={stage === "sending"}>
+          <Button
+            type="button"
+            onClick={() => void confirmSend()}
+            disabled={stage === "sending"}
+          >
             {stage === "sending"
               ? "Signing and submitting…"
               : `Confirm and send on ${stellarConfig.name}`}
@@ -507,47 +557,76 @@ export function SendForm() {
   return (
     <Card>
       <CardTitle>Send on {stellarConfig.name}</CardTitle>
-      <div className="flex flex-col gap-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void goToReview();
+        }}
+        noValidate
+        className="flex flex-col gap-4"
+      >
+        <FormErrorSummary ref={errorSummaryRef} errors={summaryErrors} />
         <Input
+          id="send-destination"
           label="Destination address"
           placeholder="G… or name*domain"
           value={destination}
           list="nyx-contact-addresses"
+          required
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           onChange={(e) => {
             setDestination(e.target.value);
             setDestinationEpoch((epoch) => epoch + 1);
+            if (fieldErrors.destination) {
+              setFieldErrors((errs) => ({ ...errs, destination: "" }));
+            }
             if (selectedContact && e.target.value.trim() !== selectedContact.address) {
               setSelectedContact(null);
             }
           }}
-          error={fieldErrors.destination}
-          hint="A G… account address, a federated name*domain address, or a saved contact."
+          error={fieldErrors.destination || undefined}
+          hint="56-character G… Stellar address, federated name*domain address, or saved contact."
         />
         <datalist id="nyx-contact-addresses">
           {contacts.map((c) => (
             <option key={c.id} value={c.address} label={c.nickname} />
           ))}
         </datalist>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           {contacts.length > 0 && (
-            <select
-              aria-label="Saved contacts"
-              value={selectedContact?.id ?? ""}
-              onChange={(e) => {
-                const contact = contacts.find((c) => c.id === e.target.value);
-                if (contact) pickContact(contact);
-              }}
-              className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
-            >
-              <option value="">Pick a saved contact</option>
-              {contacts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nickname}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="send-saved-contact"
+                className="text-xs font-medium text-ink"
+              >
+                Saved contacts
+              </label>
+              <select
+                id="send-saved-contact"
+                value={selectedContact?.id ?? ""}
+                onChange={(e) => {
+                  const contact = contacts.find((c) => c.id === e.target.value);
+                  if (contact) pickContact(contact);
+                }}
+                className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
+              >
+                <option value="">Pick a saved contact</option>
+                {contacts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nickname}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
-          <Button variant="secondary" onClick={() => setShowAddressBook((open) => !open)}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setShowAddressBook((open) => !open)}
+          >
             {showAddressBook ? "Close address book" : "Address book"}
           </Button>
           {selectedContact && selectedContact.address === destination.trim() && (
@@ -565,7 +644,8 @@ export function SendForm() {
           </p>
         )}
         {federation.status === "error" && (
-          <p className="text-sm text-danger" role="alert">
+          <p className="break-words text-sm font-medium text-danger" role="alert">
+            <span className="sr-only">Error: </span>
             {federation.message}
           </p>
         )}
@@ -594,8 +674,12 @@ export function SendForm() {
               points. Check the domain spelling and the full account id against who you
               mean to pay — a lookalike domain resolves to someone else&apos;s account.
             </p>
-            <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+            <label
+              htmlFor="send-federation-confirm"
+              className="mt-3 flex items-start gap-2 text-sm text-ink"
+            >
               <input
+                id="send-federation-confirm"
                 type="checkbox"
                 checked={federation.confirmed}
                 onChange={(e) =>
@@ -607,7 +691,7 @@ export function SendForm() {
                     confirmed: e.target.checked,
                   })
                 }
-                className="mt-0.5 accent-blush-500"
+                className="mt-0.5 accent-blush-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blush-400"
               />
               I checked — this is the right account for{" "}
               {federation.resolution.federatedAddress}.
@@ -615,11 +699,11 @@ export function SendForm() {
           </div>
         )}
         <div className="flex flex-col gap-1">
-          <label htmlFor="asset" className="text-sm font-medium text-ink">
+          <label htmlFor="send-asset" className="text-sm font-medium text-ink">
             Asset
           </label>
           <select
-            id="asset"
+            id="send-asset"
             value={assetKey}
             onChange={(e) => setAssetKey(e.target.value)}
             className="rounded-xl border border-blush-200 bg-white px-3 py-2 text-sm text-ink outline-none focus:ring-2 focus:ring-blush-400"
@@ -633,37 +717,53 @@ export function SendForm() {
           </select>
         </div>
         <Input
+          id="send-amount"
           label="Amount"
           placeholder="0.0000000"
           inputMode="decimal"
+          required
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          error={fieldErrors.amount}
+          onChange={(e) => {
+            setAmount(e.target.value);
+            if (fieldErrors.amount) {
+              setFieldErrors((errs) => ({ ...errs, amount: "" }));
+            }
+          }}
+          error={fieldErrors.amount || undefined}
           hint={`Available to send: ${spendable} of ${selected?.balance.total ?? "0"} total${selected?.balance.assetCode === "native" && reserve ? ` (${reserve.totalReserved} XLM minimum balance${reserve.estimated ? ", estimated" : ""} plus offer commitments are not sendable)` : selected?.balance.sellingLiabilities && selected.balance.sellingLiabilities !== "0" ? ` (${selected.balance.sellingLiabilities} committed to open offers)` : ""}`}
         />
         <Input
+          id="send-memo"
           label={federationMemo ? "Memo (required by federation)" : "Memo (optional)"}
           placeholder="Up to 28 bytes"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={effectiveMemo}
-          onChange={(e) => setMemo(e.target.value)}
-          error={fieldErrors.memo}
+          onChange={(e) => {
+            setMemo(e.target.value);
+            if (fieldErrors.memo) {
+              setFieldErrors((errs) => ({ ...errs, memo: "" }));
+            }
+          }}
+          error={fieldErrors.memo || undefined}
           disabled={Boolean(federationMemo)}
           hint={
             federationMemo && resolution
               ? `Set by ${resolution.domain} and locked while this destination stands — sending without it could lose the funds.`
-              : undefined
+              : "Optional text memo, up to 28 bytes."
           }
         />
-        {error && stage === "form" && <p className="text-sm text-danger">{error}</p>}
         <div>
-          <Button
-            onClick={() => void goToReview()}
-            disabled={status === "loading" || !account}
-          >
+          <Button type="submit" disabled={status === "loading" || !account}>
             Review payment
           </Button>
         </div>
-      </div>
+      </form>
     </Card>
   );
 }

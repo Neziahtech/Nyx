@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "../../components/ui/Button";
 import { Card, CardTitle } from "../../components/ui/Card";
+import { FormErrorSummary } from "../../components/ui/FormErrorSummary";
 import { Input } from "../../components/ui/Input";
 import { useWallet } from "../../components/WalletProvider";
 import { INACTIVITY_TIMEOUT_MS } from "../../lib/wallet/session";
@@ -32,6 +33,8 @@ export default function UnlockPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
 
   // Read the stored wallet's identity (never its key material) on mount.
   useEffect(() => {
@@ -55,8 +58,19 @@ export default function UnlockPage() {
 
   const minutes = Math.round(INACTIVITY_TIMEOUT_MS / 60_000);
 
+  useEffect(() => {
+    if (submitCount > 0) {
+      errorSummaryRef.current?.focus();
+    }
+  }, [submitCount]);
+
   const submit = async () => {
-    if (!password || busy) return;
+    if (busy) return;
+    if (!password) {
+      setError("Enter your wallet password.");
+      setSubmitCount((c) => c + 1);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -73,6 +87,7 @@ export default function UnlockPage() {
             ? e.message
             : friendlyError(e)
       );
+      setSubmitCount((c) => c + 1);
     } finally {
       setBusy(false);
     }
@@ -105,18 +120,35 @@ export default function UnlockPage() {
           </span>
         </p>
       )}
-      <div className="mt-4 flex flex-col gap-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+        noValidate
+        className="mt-4 flex flex-col gap-4"
+      >
+        <FormErrorSummary
+          ref={errorSummaryRef}
+          errors={error ? [{ fieldId: "unlock-password", message: error }] : []}
+        />
         <Input
+          id="unlock-password"
           label="Password"
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (error) setError(null);
+          }}
+          error={error ?? undefined}
+          hint="Enter the password you chose when creating or importing this wallet."
+          required
           autoComplete="current-password"
           autoFocus
         />
-        {error && <p className="text-sm text-danger">{error}</p>}
         <div>
-          <Button onClick={() => void submit()} disabled={busy || password.length === 0}>
+          <Button type="submit" disabled={busy}>
             {busy ? "Unlocking…" : "Unlock"}
           </Button>
         </div>
@@ -125,7 +157,7 @@ export default function UnlockPage() {
           minutes of inactivity or when this tab closes. Password recovery does not exist
           — your secret key backup is the only way back in.
         </p>
-      </div>
+      </form>
     </Card>
   );
 }
