@@ -214,13 +214,13 @@ export function describeSubmitError(error: unknown): string {
     return "The network rejected the signature. This transaction is not valid for this account and network.";
   }
 
-  if (ops.includes("op_no_trust_line")) {
+  if (ops.includes("op_no_trust_line") || ops.includes("op_no_trust")) {
     return "The recipient does not have a trustline for this asset. Ask them to add a trustline for it first, then send again.";
   }
   if (ops.includes("op_account_not_found") || ops.includes("op_no_destination")) {
     return "The destination account does not exist yet. It must be funded (at least 1 XLM) before it can receive assets.";
   }
-  if (ops.includes("op_line_not_authorized") || ops.includes("op_no_trust")) {
+  if (ops.includes("op_line_not_authorized") || ops.includes("op_not_authorized")) {
     return "The asset issuer has not authorized this transfer for the recipient.";
   }
   if (ops.includes("op_underfunded")) {

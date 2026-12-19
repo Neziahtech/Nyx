@@ -237,6 +237,18 @@ describe("describeSubmitError", () => {
     ).toMatch(/recipient does not have a trustline/);
   });
 
+  it("maps real Horizon op_no_trust to the missing-trustline message", () => {
+    expect(describeSubmitError(horizonError({ operations: ["op_no_trust"] }))).toMatch(
+      /recipient does not have a trustline/
+    );
+  });
+
+  it("keeps op_not_authorized for the issuer-authorization message", () => {
+    expect(
+      describeSubmitError(horizonError({ operations: ["op_not_authorized"] }))
+    ).toMatch(/issuer has not authorized/);
+  });
+
   it("explains an unfunded destination", () => {
     expect(
       describeSubmitError(horizonError({ operations: ["op_account_not_found"] }))
